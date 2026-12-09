@@ -1,0 +1,5 @@
+# Repo ve calisma kopyasi LF; Docker/Linux icin tutarli kalir.
+* text=auto eol=lf
+# Windows batch dosyalari CRLF ister.
+*.cmd text eol=crlf
+*.bat text eol=crlf
