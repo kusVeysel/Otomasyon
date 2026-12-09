@@ -1,0 +1,21 @@
+{
+  "ben": {
+    "ad": "ADINIZ",
+    "uslup": "samimi, kisa cumleler, az emoji",
+    "notlar": "Ajanin bilmesini istediginiz genel bilgiler (or. 'is saatlerinde mesgulum'). Bos birakabilirsiniz."
+  },
+  "kisiler": [
+    {
+      "numara": "905XXXXXXXXX",
+      "ad": "Kisinin adi",
+      "hakkinda": "Kim oldugu, nasil konusursunuz (or. 'universiteden arkadasim, samimiyiz')"
+    }
+  ],
+  "ayarlar": {
+    "her_cevabi_onayla": true,
+    "bekleme_sn": 8,
+    "elle_yazinca_sus_dk": 10,
+    "gecmis_mesaj_sayisi": 20,
+    "cevap_sonu_eki": ""
+  }
+}

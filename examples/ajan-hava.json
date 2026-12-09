@@ -1,0 +1,35 @@
+{
+  "name": "ajan-hava-durumu",
+  "description": "Yerel LLM ajani Open-Meteo API'sinden bir sehrin koordinatlarini ve hava tahminini ceker, ozetler ve oneri yazar.",
+  "trigger": { "type": "manual" },
+  "nodes": [
+    {
+      "id": "ajan",
+      "type": "autonomous_agent",
+      "depends_on": ["$trigger"],
+      "params": {
+        "goal": "Get the weather forecast for the city given in context.sehir and give advice in Turkish. Steps:\n1) CALL_TOOL http_get with url https://geocoding-api.open-meteo.com/v1/search?name=<CITY>&count=1&language=tr&format=json and read results[0].latitude, results[0].longitude, results[0].name, results[0].country.\n2) CALL_TOOL http_get with url https://api.open-meteo.com/v1/forecast?latitude=<LAT>&longitude=<LON>&current=temperature_2m,wind_speed_10m,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3 using the numbers from step 1.\n3) FINISH. arguments must be: {\"sehir\": name, \"ulke\": country, \"simdi_sicaklik\": number, \"simdi_ruzgar_kmh\": number, \"gunler\": [{\"tarih\": string, \"min\": number, \"max\": number, \"yagis_olasiligi\": number}], \"oneri\": one or two short Turkish sentences of practical advice (clothing, umbrella)}.\nUse only values from the OBSERVATION data, never invent numbers. If the city is not found, FINISH with {\"hata\": \"sehir bulunamadi\"}.",
+        "context": "{{ $trigger }}",
+        "allowed_tools": ["http_get"],
+        "max_steps": 6,
+        "max_duration_ms": 300000,
+        "llm_timeout_ms": 180000,
+        "min_confidence_threshold": 0.5,
+        "approval_timeout_s": 3600
+      },
+      "retry": { "max_attempts": 2, "base_delay_ms": 2000, "max_delay_ms": 10000, "jitter_ms": 500 }
+    },
+    {
+      "id": "sonuc",
+      "type": "transform",
+      "depends_on": ["ajan"],
+      "params": {
+        "output": {
+          "istek": "{{ $trigger.sehir }}",
+          "rapor": "{{ $nodes.ajan.data.payload.result }}",
+          "adim_sayisi": "{{ $nodes.ajan.data.payload.steps }}"
+        }
+      }
+    }
+  ]
+}

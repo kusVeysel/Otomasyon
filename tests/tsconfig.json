@@ -1,0 +1,19 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "rootDir": "..",
+    "paths": {
+      "@otonom/shared": ["../packages/shared/src/index.ts"],
+      "@otonom/vault": ["../packages/vault/src/index.ts"],
+      "@otonom/expression-engine": ["../packages/expression-engine/src/index.ts"],
+      "@otonom/sandbox-protocol": ["../packages/sandbox-protocol/src/index.ts"],
+      "@otonom/agent-runtime": ["../packages/agent-runtime/src/index.ts"],
+      "@otonom/orchestrator": ["../packages/orchestrator/src/index.ts"]
+    }
+  },
+  "include": ["./**/*.ts", "../vitest.config.ts"]
+}

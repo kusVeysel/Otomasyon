@@ -1,0 +1,14 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/shared" },
+    { "path": "packages/vault" },
+    { "path": "packages/expression-engine" },
+    { "path": "packages/sandbox-protocol" },
+    { "path": "packages/agent-runtime" },
+    { "path": "packages/orchestrator" },
+    { "path": "apps/sandbox-runner" },
+    { "path": "apps/worker" },
+    { "path": "apps/api-gateway" }
+  ]
+}

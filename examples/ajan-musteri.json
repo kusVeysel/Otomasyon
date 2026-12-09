@@ -1,0 +1,35 @@
+{
+  "name": "ajan-musteri-mesaji",
+  "description": "Yerel LLM ajani bir musteri mesajini siniflandirir, aciliyetini belirler ve kisa bir yanit taslagi yazar.",
+  "trigger": { "type": "manual" },
+  "nodes": [
+    {
+      "id": "ajan",
+      "type": "autonomous_agent",
+      "depends_on": ["$trigger"],
+      "params": {
+        "goal": "You receive a customer message written in Turkish. Do NOT call any tool; answer directly with action FINISH. In arguments return exactly: {\"kategori\": one of [\"siparis\", \"iade\", \"sikayet\", \"soru\", \"diger\"], \"aciliyet\": one of [\"dusuk\", \"orta\", \"yuksek\"], \"ozet\": one short Turkish sentence summarising the message, \"yanit\": a polite reply to the customer in Turkish, at most 3 sentences}. Use REQUEST_HUMAN_APPROVAL only if the message mentions legal action, a threat or a safety issue.",
+        "context": "{{ $trigger }}",
+        "allowed_tools": ["current_time"],
+        "max_steps": 3,
+        "max_duration_ms": 300000,
+        "llm_timeout_ms": 180000,
+        "min_confidence_threshold": 0.5,
+        "approval_timeout_s": 3600
+      },
+      "retry": { "max_attempts": 2, "base_delay_ms": 2000, "max_delay_ms": 10000, "jitter_ms": 500 }
+    },
+    {
+      "id": "sonuc",
+      "type": "transform",
+      "depends_on": ["ajan"],
+      "params": {
+        "output": {
+          "mesaj": "{{ $trigger.mesaj }}",
+          "karar": "{{ $nodes.ajan.data.payload.result }}",
+          "adim_sayisi": "{{ $nodes.ajan.data.payload.steps }}"
+        }
+      }
+    }
+  ]
+}

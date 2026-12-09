@@ -1,0 +1,32 @@
+{
+  "name": "otonom-sistem",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local-first zero-trust autonomous workflow engine",
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.json",
+    "clean": "tsc -b tsconfig.json --clean",
+    "typecheck": "tsc -b tsconfig.json && tsc -p tests/tsconfig.json",
+    "test": "pnpm build && vitest run",
+    "test:e2e": "pnpm build && vitest run tests/e2e-engine.test.ts tests/e2e-gateway.test.ts",
+    "migrate": "node apps/api-gateway/dist/migrate.js",
+    "start:gateway": "node apps/api-gateway/dist/index.js",
+    "start:worker": "node apps/worker/dist/index.js",
+    "start:sandbox": "node apps/sandbox-runner/dist/index.js",
+    "ui": "node ui/server.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "fastify": "^5.12.8",
+    "ioredis": "^6.1.1",
+    "pg": "^8.23.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "name": "order-processing-saga",
+  "description": "Validates an order in the sandbox, gates large orders on human approval, reserves stock and charges payment with Saga compensation.",
+  "trigger": {
+    "type": "webhook",
+    "payload_schema": {
+      "type": "object",
+      "properties": {
+        "order_id": { "type": "string" },
+        "amount": { "type": "number" },
+        "items": { "type": "array" }
+      }
+    }
+  },
+  "vars": { "approval_threshold": 1000, "currency": "TRY" },
+  "nodes": [
+    {
+      "id": "validate",
+      "type": "code",
+      "depends_on": ["$trigger"],
+      "params": {
+        "code": "if (!input.order_id) throw new Error('order_id missing');\nconst total = input.items.reduce((s, i) => s + i.qty * i.price, 0);\nreturn { order_id: input.order_id, total, item_count: input.items.length };",
+        "input": "{{ $trigger }}",
+        "max_output_bytes": 65536
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": { "order_id": { "type": "string" }, "total": { "type": "number" }, "item_count": { "type": "number" } },
+        "additional": false
+      },
+      "retry": { "max_attempts": 1, "base_delay_ms": 100, "max_delay_ms": 100, "jitter_ms": 0 }
+    },
+    {
+      "id": "manager_approval",
+      "type": "human_approval",
+      "depends_on": ["validate"],
+      "run_if": "{{ $nodes.validate.data.payload.total >= $vars.approval_threshold }}",
+      "params": {
+        "message": "Order {{ $nodes.validate.data.payload.order_id }} totals {{ $nodes.validate.data.payload.total }} {{ $vars.currency }}",
+        "timeout_s": 3600
+      }
+    },
+    {
+      "id": "reserve_stock",
+      "type": "http_request",
+      "depends_on": ["validate", "manager_approval"],
+      "params": {
+        "method": "POST",
+        "url": "https://inventory.example.com/reservations",
+        "headers": { "authorization": "Bearer {{ $secrets.inventory_api_token }}" },
+        "body": { "order_id": "{{ $nodes.validate.data.payload.order_id }}", "items": "{{ $trigger.items }}" },
+        "expected_status": [200, 201]
+      },
+      "retry": { "max_attempts": 5, "base_delay_ms": 500, "max_delay_ms": 10000, "jitter_ms": 250 },
+      "compensation_node_id": "release_stock",
+      "compensation_input_map": { "url": "https://inventory.example.com/reservations/{{ $nodes.reserve_stock.data.payload.body.reservation_id }}" }
+    },
+    {
+      "id": "charge_payment",
+      "type": "http_request",
+      "depends_on": ["reserve_stock"],
+      "params": {
+        "method": "POST",
+        "url": "https://payments.example.com/charges",
+        "headers": { "authorization": "Bearer {{ $secrets.payments_api_token }}" },
+        "body": { "order_id": "{{ $nodes.validate.data.payload.order_id }}", "amount": "{{ $nodes.validate.data.payload.total }}" }
+      },
+      "retry": { "max_attempts": 4, "base_delay_ms": 1000, "max_delay_ms": 15000, "jitter_ms": 500 },
+      "on_error": "stop"
+    },
+    {
+      "id": "summary",
+      "type": "transform",
+      "depends_on": ["charge_payment"],
+      "params": {
+        "output": {
+          "order_id": "{{ $nodes.validate.data.payload.order_id }}",
+          "charged": "{{ $nodes.charge_payment.data.payload.status == 201 || $nodes.charge_payment.data.payload.status == 200 }}",
+          "processed_at": "{{ formatDate($nodes.charge_payment.timestamp) }}"
+        }
+      }
+    },
+    {
+      "id": "release_stock",
+      "type": "http_request",
+      "params": {
+        "method": "DELETE",
+        "url": "https://inventory.example.com/reservations",
+        "headers": { "authorization": "Bearer {{ $secrets.inventory_api_token }}" }
+      },
+      "retry": { "max_attempts": 5, "base_delay_ms": 1000, "max_delay_ms": 30000, "jitter_ms": 500 }
+    }
+  ]
+}

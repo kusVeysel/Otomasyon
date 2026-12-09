@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OtonomSistem</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>OtonomSistem</h1>
+    <span id="health" class="pill">bağlanıyor…</span>
+    <button id="approvalsBtn" class="ghost">Bekleyen onaylar <span id="approvalCount" class="count">0</span></button>
+    <button id="newBtn" class="ghost">+ Yeni akış</button>
+  </header>
+
+  <main>
+    <aside>
+      <h2>İş akışları</h2>
+      <ul id="workflows" class="list"></ul>
+    </aside>
+
+    <section id="detail">
+      <div id="empty" class="empty">Soldan bir iş akışı seçin.</div>
+
+      <div id="wfView" hidden>
+        <div class="wf-head">
+          <div>
+            <h2 id="wfName"></h2>
+            <p id="wfDesc" class="muted"></p>
+            <p id="wfMeta" class="muted small"></p>
+          </div>
+          <div class="tabs">
+            <button data-tab="run" class="tab active">Çalıştır</button>
+            <button data-tab="history" class="tab">Geçmiş</button>
+            <button data-tab="edit" class="tab">Düzenle</button>
+          </div>
+        </div>
+
+        <div id="tab-run" class="tabpane">
+          <label class="lbl">Girdi (JSON) — <span class="muted">akış bunu <code>$trigger</code> olarak görür</span></label>
+          <textarea id="input" rows="5" spellcheck="false"></textarea>
+          <div class="row">
+            <button id="runBtn" class="primary">▶ Çalıştır</button>
+            <span id="runMsg" class="muted"></span>
+          </div>
+        </div>
+
+        <div id="tab-history" class="tabpane" hidden>
+          <table class="tbl">
+            <thead><tr><th>Başlangıç</th><th>Durum</th><th>Süre</th><th>Tetik</th><th></th></tr></thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+
+        <div id="tab-edit" class="tabpane" hidden>
+          <label class="lbl">Akış tanımı (JSON). Kaydedince <b>yeni sürüm</b> oluşur; süren çalıştırmalar eski sürümle devam eder.</label>
+          <textarea id="editor" rows="22" spellcheck="false"></textarea>
+          <div class="row">
+            <button id="validateBtn">Doğrula</button>
+            <button id="saveBtn" class="primary">Yeni sürüm olarak kaydet</button>
+            <span id="editMsg" class="muted"></span>
+          </div>
+          <pre id="editIssues" class="issues" hidden></pre>
+        </div>
+      </div>
+
+      <div id="execView" hidden>
+        <div class="exec-head">
+          <h3>Çalıştırma <code id="execId"></code></h3>
+          <span id="execStatus" class="status"></span>
+          <span id="execTime" class="muted"></span>
+          <button id="cancelBtn" class="ghost danger" hidden>İptal et</button>
+        </div>
+        <div id="execApprovals"></div>
+        <div id="execSteps"></div>
+        <div id="execResult"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="newDlg">
+    <h3>Yeni iş akışı</h3>
+    <p class="muted small">Akış JSON'unu yapıştırın (örnekler: <code>examples/</code> klasörü).</p>
+    <textarea id="newJson" rows="20" spellcheck="false"></textarea>
+    <pre id="newIssues" class="issues" hidden></pre>
+    <div class="row">
+      <button id="newValidate">Doğrula</button>
+      <button id="newSave" class="primary">Kaydet</button>
+      <button id="newClose" class="ghost">Kapat</button>
+    </div>
+  </dialog>
+
+  <dialog id="apDlg">
+    <h3>Bekleyen onaylar</h3>
+    <div id="apList"></div>
+    <div class="row"><button id="apClose" class="ghost">Kapat</button></div>
+  </dialog>
+</body>
+</html>

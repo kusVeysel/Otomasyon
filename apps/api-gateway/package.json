@@ -1,0 +1,30 @@
+{
+  "name": "@otonom/api-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@otonom/shared": "workspace:*",
+    "@otonom/vault": "workspace:*",
+    "@otonom/orchestrator": "workspace:*",
+    "fastify": "^5.12.8",
+    "ioredis": "^6.1.1",
+    "zod": "^4.6.7",
+    "@opentelemetry/sdk-node": "^0.302.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@otonom/agent-runtime": "workspace:*",
+    "@otonom/sandbox-protocol": "workspace:*",
+    "bullmq": "^6.7.13"
+  }
+}

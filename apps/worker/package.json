@@ -1,0 +1,28 @@
+{
+  "name": "@otonom/worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@otonom/shared": "workspace:*",
+    "@otonom/orchestrator": "workspace:*",
+    "@opentelemetry/sdk-node": "^0.302.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@otonom/agent-runtime": "workspace:*",
+    "@otonom/sandbox-protocol": "workspace:*",
+    "@otonom/vault": "workspace:*",
+    "bullmq": "^6.7.13",
+    "ioredis": "^6.1.1"
+  }
+}

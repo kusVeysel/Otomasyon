@@ -1,0 +1,173 @@
+# Local-first zero-trust autonomous workflow engine.
+#   docker compose up -d --build                 # core services
+#   docker compose --profile llm up -d --build   # + local Ollama for autonomous_agent nodes
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=32m
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  VAULT_MASTER_KEY_FILE: /run/vault/master.key
+  VAULT_KEY_VERSION: ${VAULT_KEY_VERSION:-1}
+  VAULT_PREVIOUS_KEYS: ${VAULT_PREVIOUS_KEYS:-}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [control_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory-policy", "noeviction"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redisdata:/data
+    networks: [control_net]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+
+  # One-shot: creates the vault master key (256-bit, mode 0400) on first start; no-op afterwards.
+  # Mounted at /home/node/vault (owned by uid 1000 in the image) so the empty named volume is
+  # initialised with node ownership and the unprivileged process can write the key.
+  vault-keygen:
+    image: node:22-alpine
+    user: "1000:1000"
+    <<: *hardening
+    network_mode: none
+    volumes:
+      - vault_keys:/home/node/vault
+    entrypoint:
+      - node
+      - -e
+      - >-
+        const fs=require('fs');const p='/home/node/vault/master.key';
+        if(!fs.existsSync(p)){fs.writeFileSync(p,require('crypto').randomBytes(32).toString('base64'),{mode:0o400});console.log('vault master key created');}
+        else{console.log('vault master key present');}
+    restart: "no"
+
+  api-gateway:
+    build: { context: ., target: api-gateway }
+    image: otonom/api-gateway:local
+    restart: unless-stopped
+    <<: *hardening
+    environment:
+      <<: *app-env
+      GATEWAY_PORT: 8080
+      RUN_MIGRATIONS: "true"
+      MIGRATIONS_DIR: /app/migrations
+      BOOTSTRAP_ADMIN_TOKEN: ${BOOTSTRAP_ADMIN_TOKEN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      RATE_LIMIT_PER_IP: ${RATE_LIMIT_PER_IP:-300}
+      RATE_LIMIT_PER_TOKEN: ${RATE_LIMIT_PER_TOKEN:-600}
+      RATE_LIMIT_PER_WEBHOOK: ${RATE_LIMIT_PER_WEBHOOK:-120}
+    ports:
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
+    volumes:
+      - vault_keys:/run/vault:ro
+    networks: [control_net]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      vault-keygen: { condition: service_completed_successfully }
+
+  orchestrator-worker:
+    build: { context: ., target: orchestrator-worker }
+    image: otonom/orchestrator-worker:local
+    restart: unless-stopped
+    <<: *hardening
+    environment:
+      <<: *app-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-8}
+      SANDBOX_SOCKET_PATH: /run/sandbox/sandbox.sock
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
+      LLM_MODEL: ${LLM_MODEL:-llama3.1:8b}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      HTTP_EGRESS_ALLOWLIST: ${HTTP_EGRESS_ALLOWLIST:-}
+      HTTP_ALLOW_PRIVATE_NETWORKS: ${HTTP_ALLOW_PRIVATE_NETWORKS:-false}
+      APPROVAL_NOTIFY_URL: ${APPROVAL_NOTIFY_URL:-}
+      APPROVAL_NOTIFY_SECRET: ${APPROVAL_NOTIFY_SECRET:-}
+    volumes:
+      - vault_keys:/run/vault:ro
+      - sandbox_ipc:/run/sandbox
+    networks: [control_net]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      api-gateway: { condition: service_healthy }
+      sandbox-runner: { condition: service_healthy }
+
+  # Untrusted code runs here: no network route to anything (internal network), read-only rootfs,
+  # all capabilities dropped, strict pids/CPU/RAM quotas. IPC with the worker is a Unix socket.
+  sandbox-runner:
+    build: { context: ., target: sandbox-runner }
+    image: otonom/sandbox-runner:local
+    restart: unless-stopped
+    <<: *hardening
+    user: "1000:1000"
+    pids_limit: 128
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1.0
+    ulimits:
+      nofile: { soft: 1024, hard: 1024 }
+      nproc: 256
+    environment:
+      SANDBOX_SOCKET_PATH: /run/sandbox/sandbox.sock
+      SANDBOX_MAX_CONCURRENCY: ${SANDBOX_MAX_CONCURRENCY:-4}
+      SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-128}
+      SANDBOX_EGRESS_ALLOWLIST: ${SANDBOX_EGRESS_ALLOWLIST:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - sandbox_ipc:/run/sandbox
+    networks: [sandbox_net]
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["llm"]
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    networks: [control_net]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  control_net:
+    driver: bridge
+  sandbox_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  pgdata:
+  redisdata:
+  vault_keys:
+  ollama_data:
+  sandbox_ipc:
