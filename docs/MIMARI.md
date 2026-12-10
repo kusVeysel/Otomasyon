@@ -196,17 +196,6 @@ flowchart BT
 Not: ajan adımları (`agent.history`) ajan askıya alındığında ya da bittiğinde veritabanına yazılır;
 bu yüzden arayüzde adım adım canlı değil, durak noktalarında görünür.
 
-### `wp-bridge/` — WhatsApp köprüsü (Docker dışında, kendi `node_modules`'u)
-| Dosya | İçerik |
-|---|---|
-| `bridge.mjs` | Baileys ile hesaba bağlı cihaz olarak bağlanır. Yalnızca `kisiler.json`'daki bireysel sohbetleri dinler, mesajları `bekleme_sn` boyunca toplar, `whatsapp-ajan` akışını elle tetikler (`x-idempotency-key = wp-<mesaj id>`), sonucu bekleyip cevabı gönderir. Sahibi elle yazınca o sohbette susar |
-| `akis.json` | `ajan` (autonomous_agent, araçsız) → `onay` (human_approval, `run_if: $trigger.onay_zorunlu`) → `sonuc` (transform). Köprü açılışta dosyanın hash'i değiştiyse yeni sürüm kaydeder |
-| `kisiler.json` | Kişiler, sahibin üslubu ve ayarlar. Her mesajda yeniden okunur |
-| `auth/`, `data/` | WhatsApp oturum anahtarları (gizli) ve yerel sohbet geçmişi. `.gitignore`'dadır |
-
-Onay yorumu `GÖNDER:` ile başlıyorsa köprü ajanın metni yerine bu metni gönderir. Bu kural
-deterministiktir: ajanın yorumu doğru yorumlamasına bırakılmaz.
-
 ### Diğer
 - `migrations/001_init.sql`: tüm şema ([§16](#16-veritabanı-şeması))
 - `examples/`: `order-saga.json` (Saga + onay), `agent-triage.json` (otonom ajan)

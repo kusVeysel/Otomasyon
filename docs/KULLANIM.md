@@ -77,11 +77,6 @@ Windows'ta sandbox soketi `\\.\pipe\otonom-sandbox` named pipe'ıdır.
   (token tarayıcıya gönderilmez). Başka sitelerden gelen istekleri reddeder.
   Bu yüzden arayüzü açan herkes admin yetkisine sahiptir; sunucuyu dış ağa açmayın.
 
-## WhatsApp ajanı
-
-`wp-bridge/` klasöründedir. Kurulum, ayarlar ve riskler için: [`../wp-bridge/BENIOKU.md`](../wp-bridge/BENIOKU.md).
-Özetle: `wp-bridge\kisiler.json` doldurulur → `ui\baslat.cmd` → `wp-bridge\baslat.cmd` → QR okutulur.
-
 ## Ajanları hızlı deneme (PowerShell betikleri)
 
 ```powershell

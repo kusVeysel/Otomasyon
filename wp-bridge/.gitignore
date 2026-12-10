@@ -1,7 +1,0 @@
-# WhatsApp oturum anahtarlari: hesabiniza tam erisim saglar, ASLA paylasmayin/commit etmeyin
-auth/
-# Yerel sohbet gecmisi
-data/
-# Kisisel numaralar
-kisiler.json
-node_modules/
