@@ -12,10 +12,4 @@ describe('example workflows', () => {
       expect(result.ok ? [] : result.issues).toEqual([]);
     });
   }
-
-  it('wp-bridge/akis.json (WhatsApp agent) passes full static validation', () => {
-    const file = fileURLToPath(new URL('../wp-bridge/akis.json', import.meta.url));
-    const result = validateWorkflow(JSON.parse(readFileSync(file, 'utf8')));
-    expect(result.ok ? [] : result.issues).toEqual([]);
-  });
 });

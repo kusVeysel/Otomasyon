@@ -9,6 +9,8 @@ export * from './queues.js';
 export * from './http-client.js';
 export * from './executor-context.js';
 export * from './executors.js';
+export * from './integrations.js';
+export * from './smtp-client.js';
 export * from './tools.js';
 export * from './engine.js';
 export * from './notifier.js';

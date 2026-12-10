@@ -8,12 +8,25 @@ FROM ${NODE_IMAGE} AS build
 RUN corepack enable && corepack prepare pnpm@12.26.0 --activate
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json tsconfig.json ./
+# Manifests first: a source-only change reuses the dependency layer instead of re-downloading.
+COPY packages/shared/package.json packages/shared/
+COPY packages/vault/package.json packages/vault/
+COPY packages/expression-engine/package.json packages/expression-engine/
+COPY packages/sandbox-protocol/package.json packages/sandbox-protocol/
+COPY packages/agent-runtime/package.json packages/agent-runtime/
+COPY packages/orchestrator/package.json packages/orchestrator/
+COPY apps/sandbox-runner/package.json apps/sandbox-runner/
+COPY apps/worker/package.json apps/worker/
+COPY apps/api-gateway/package.json apps/api-gateway/
+# The pnpm store lives in a BuildKit cache mount, so even a lockfile change only fetches what is new.
+RUN --mount=type=cache,id=otonom-pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --store-dir /pnpm/store
 COPY packages ./packages
 COPY apps ./apps
-RUN pnpm install --frozen-lockfile
 RUN pnpm build
 # Drop dev dependencies and sources: the runtime image only carries compiled output.
-RUN pnpm install --prod --frozen-lockfile \
+RUN --mount=type=cache,id=otonom-pnpm-store,target=/pnpm/store \
+    pnpm install --prod --frozen-lockfile --offline --store-dir /pnpm/store \
  && find packages apps -type d -name src -prune -exec rm -rf {} + \
  && find packages apps -name "*.tsbuildinfo" -delete
 

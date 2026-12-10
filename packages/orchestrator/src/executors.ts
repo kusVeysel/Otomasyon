@@ -1,25 +1,21 @@
 import { assertAgentStateShape, runAgent, type AgentDefinition, type ResumeInput } from '@otonom/agent-runtime';
 import { PROTOCOL_VERSION } from '@otonom/sandbox-protocol';
 import { EngineError, isPlainObject, toErrorInfo } from '@otonom/shared';
-import { persistableParams, resolvePublic, resolveWithSecrets, type ExecutorResult, type NodeExecutionContext, type NodeExecutor } from './executor-context.js';
+import {
+  applyOverrides,
+  parseOrThrow,
+  persistableParams,
+  resolvePublic,
+  resolveWithSecrets,
+  type ExecutorResult,
+  type NodeExecutionContext,
+  type NodeExecutor,
+} from './executor-context.js';
 import { httpStatusError, safeHttpRequest } from './http-client.js';
+import { emailSend, llmChat, whatsappSend } from './integrations.js';
 import { AgentParamsSchema, CodeParamsSchema, HttpRequestRuntimeSchema, HumanApprovalParamsSchema, NODE_TYPE_SPECS, TransformParamsSchema } from './node-types.js';
 import { createToolPort } from './tools.js';
 import type { NodeType } from './workflow-schema.js';
-
-function parseOrThrow<T>(schema: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } } }, value: unknown, what: string): T {
-  const r = schema.safeParse(value);
-  if (!r.success) {
-    throw new EngineError('VALIDATION_FAILED', `Invalid ${what} after expression resolution`, {
-      details: { issues: r.error.issues.map((i) => ({ path: i.path.map(String).join('.'), message: i.message })) },
-    });
-  }
-  return r.data;
-}
-
-function applyOverrides(ctx: NodeExecutionContext, resolved: Record<string, unknown>): Record<string, unknown> {
-  return ctx.paramOverrides ? { ...resolved, ...ctx.paramOverrides } : resolved;
-}
 
 // ---- transform: pure data mapping, evaluated in-process by the safe expression engine -----------
 
@@ -211,6 +207,9 @@ export const EXECUTORS: Readonly<Record<NodeType, NodeExecutor>> = {
   http_request: httpRequest,
   human_approval: humanApproval,
   autonomous_agent: autonomousAgent,
+  llm_chat: llmChat,
+  email_send: emailSend,
+  whatsapp_send: whatsappSend,
 };
 
 export const DEFAULT_TIMEOUTS_MS: Readonly<Record<NodeType, number>> = {
@@ -219,6 +218,10 @@ export const DEFAULT_TIMEOUTS_MS: Readonly<Record<NodeType, number>> = {
   http_request: 30_000,
   human_approval: 10_000,
   autonomous_agent: 300_000,
+  // Local models can take a minute just to load; hosted APIs answer well within this.
+  llm_chat: 180_000,
+  email_send: 120_000,
+  whatsapp_send: 30_000,
 };
 
 /** Runs an executor, converting any thrown error into an error result with a best-effort input. */

@@ -75,7 +75,7 @@ export function hostAllowed(hostname: string, allowlist: string[]): boolean {
 }
 
 /** DNS lookup that refuses private/internal targets; the validated address is the one dialled. */
-function guardedLookup(policy: EgressPolicy): LookupFunction {
+export function guardedLookup(policy: EgressPolicy): LookupFunction {
   return (hostname, options, callback) => {
     dnsLookup(hostname, { ...options, all: true, verbatim: true }, (err, addresses) => {
       if (err) {

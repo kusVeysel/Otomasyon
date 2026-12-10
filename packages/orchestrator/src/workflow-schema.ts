@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { TypeDescriptorSchema } from './types.js';
 
-export const NODE_TYPES = ['transform', 'code', 'http_request', 'human_approval', 'autonomous_agent'] as const;
+export const NODE_TYPES = ['transform', 'code', 'http_request', 'human_approval', 'autonomous_agent', 'llm_chat', 'email_send', 'whatsapp_send'] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
 export const TRIGGER_REF = '$trigger';
@@ -61,6 +61,23 @@ export const TriggerSchema = z
   })
   .strict();
 
+const CanvasPositionSchema = z
+  .object({ x: z.number().finite().min(-1e6).max(1e6), y: z.number().finite().min(-1e6).max(1e6) })
+  .strict();
+
+/**
+ * Visual-editor metadata. Purely presentational: the engine never reads it, it is not scanned for
+ * expressions, and it does not influence validation or execution.
+ */
+export const WorkflowUiSchema = z
+  .object({
+    trigger: CanvasPositionSchema.optional(),
+    nodes: z.record(z.string().regex(NODE_ID_RE), CanvasPositionSchema).optional(),
+    /** Example trigger payload shown in the editor / run form. */
+    sample_input: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
 export const WorkflowDefinitionSchema = z
   .object({
     name: z.string().min(1).max(200),
@@ -70,6 +87,7 @@ export const WorkflowDefinitionSchema = z
     nodes: z.array(NodeDefinitionSchema).min(1).max(200),
     /** Agent-callable description (used when this workflow is an allowed sub-workflow). */
     agent_description: z.string().max(1_000).optional(),
+    ui: WorkflowUiSchema.optional(),
   })
   .strict();
 

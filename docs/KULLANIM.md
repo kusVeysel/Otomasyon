@@ -71,8 +71,48 @@ Windows'ta sandbox soketi `\\.\pipe\otonom-sandbox` named pipe'ıdır.
   Ajanın adımları, düğüm durumları ve sonuç canlı güncellenir.
 - Ajan onay isterse kart sarı görünür: **Onayla / Reddet**. Yazdığınız yorum ajana iletilir.
   Üstteki **Bekleyen onaylar** düğmesi tüm bekleyenleri gösterir.
-- **Geçmiş** sekmesi eski çalıştırmaları, **Düzenle** sekmesi akış JSON'unu gösterir
-  (kaydedince yeni sürüm oluşur). **+ Yeni akış** ile JSON yapıştırarak akış eklenir.
+- **Geçmiş** sekmesi eski çalıştırmaları, **JSON** sekmesi akış tanımını gösterir
+  (kaydedince yeni sürüm oluşur). Sol alttaki **JSON'dan içe aktar…** ile JSON yapıştırarak akış eklenir.
+
+### Görsel akış editörü (sürükle-bırak)
+
+**+ Yeni akış** boş bir tuval açar, bir akıştaki **✎ Editörde aç** ise o akışı açar.
+
+1. Soldaki listeden bir düğümü (ChatGPT, Gemini, Claude, Yerel LLM, Otonom Ajan, Gmail, WhatsApp,
+   HTTP İsteği, Veri Düzenle, Kod, İnsan Onayı) tuvale sürükleyin. Bir düğüme tıklamak onu seçili düğümün
+   arkasına ekler ve bağlar.
+2. Bağlamak için bir düğümün sağındaki noktadan sürükleyip başka bir düğümün üstüne bırakın.
+   Bağlantıya tıklayıp ✕ ile silebilirsiniz. Bir düğüm, kendisine bağlı düğümler bittikten sonra çalışır.
+3. Bir düğüme tıklayınca ayarları sağ panelde görünür. **Kullanılabilir veriler** listesi tetikleyicinin
+   ve önceki düğümlerin alanlarını gösterir. Tıklanan alan `{{ … }}` ifadesi olarak imlecin yerine eklenir.
+4. Tetikleyiciye tıklayıp **test verisini** yazın, ardından **▶ Çalıştır**'a basın. Akış önce kaydedilir.
+   Her düğümün durumu (✓ / ✗ / ⏸) üzerinde görünür; düğüme tıklayınca son çıktısını görürsünüz.
+5. Kısayollar: `Delete` seçileni siler, `Ctrl+S` kaydeder. Fare tekerleği yakınlaştırır, boş alanı
+   sürüklemek tuvali kaydırır.
+
+Düğüm konumları ve test verisi tanımın `ui` alanında saklanır. Motor bu alanı okumaz; JSON ile
+yazılmış akışlar da editörde otomatik yerleşimle açılır.
+
+### Kimlik bilgileri (API anahtarları)
+
+Üstteki **🔑 Kimlik bilgileri** düğmesi ya da düğüm panelindeki **+ Yeni** ile eklenir. Değerler kasaya
+(vault) şifreli yazılır ve bir daha gösterilmez; düğümde yalnızca adıyla seçilir (`{{ $secrets.ad }}`).
+
+| Tür | Nereden alınır | Alanlar |
+|---|---|---|
+| OpenAI (ChatGPT) | platform.openai.com → API keys | `api_key`, isteğe bağlı `base_url` (OpenAI uyumlu servisler) |
+| Google Gemini | aistudio.google.com → Get API key | `api_key` |
+| Anthropic (Claude) | platform.claude.com → API Keys | `api_key` |
+| Gmail | myaccount.google.com/apppasswords (2 adımlı doğrulama açık olmalı) | `user`, `password` (uygulama şifresi) |
+| WhatsApp | developers.facebook.com → uygulama → WhatsApp → API Setup | `phone_number_id`, `access_token`, isteğe bağlı `api_version` |
+
+Bu servislerin adresleri `.env` içindeki `HTTP_EGRESS_ALLOWLIST` listesinde olmalıdır:
+`api.openai.com,generativelanguage.googleapis.com,api.anthropic.com,graph.facebook.com,smtp.gmail.com`.
+
+**Bilinen sınır:** düğüm çıktıları kaydedilirken hassas görünen değerler (e-posta adresi, telefon,
+anahtar benzeri metinler) `[REDACTED]` olarak maskelenir ve sonraki düğümler bu maskeli hâli okur.
+Bir LLM'in ürettiği e-posta adresini sonraki Gmail düğümünde alıcı yapamazsınız. Alıcıyı tetikleyici
+verisinden (`{{ $trigger.email }}`) alın; tetikleyici verisi maskelenmez.
 - Arayüz sunucusu yalnızca `127.0.0.1:3000`'de dinler ve admin token'ı `.env`'den kendisi okur
   (token tarayıcıya gönderilmez). Başka sitelerden gelen istekleri reddeder.
   Bu yüzden arayüzü açan herkes admin yetkisine sahiptir; sunucuyu dış ağa açmayın.
@@ -93,6 +133,7 @@ powershell -ExecutionPolicy Bypass -File scripts\onay-ver.ps1 -OnayId <id> -Kara
 |---|---|---|
 | `examples/ajan-musteri.json` | Müşteri mesajını sınıflandırır, aciliyet ve yanıt taslağı üretir | — |
 | `examples/ajan-hava.json` | Open-Meteo'dan koordinat + 3 günlük tahmin çeker, öneri yazar | `HTTP_EGRESS_ALLOWLIST` içinde `geocoding-api.open-meteo.com,api.open-meteo.com` |
+| `examples/musteri-yanit-llm.json` | Yerel LLM ile sınıflandırır, yanıt taslağı yazar (görsel editör konumlarıyla) | — |
 
 `.env` değiştirildikten sonra: `docker compose up -d orchestrator-worker`.
 
@@ -143,6 +184,9 @@ Roller: `admin`, `editor`, `operator`, `approver`, `viewer`.
 | `http_request` | worker (egress korumalı) | `headers` | allowlist, özel IP engeli, DNS rebinding koruması, `Idempotency-Key` başlığı |
 | `human_approval` | worker | — | `WAITING_APPROVAL`, tek kullanımlık token |
 | `autonomous_agent` | worker + yerel LLM | `tool_credentials` | Araçlar: `current_time`, `http_get`, `http_request` (kritik, her zaman onay ister), `run_code` (sandbox) |
+| `llm_chat` | worker | `credential` | `provider`: `local` (Ollama), `openai`, `gemini`, `anthropic`. `json: true` yanıtı ayrıştırıp `json` alanına koyar. Claude API `temperature` kabul etmez |
+| `email_send` | worker (SMTP, TLS 465) | `credential` | Gmail uygulama şifresiyle gönderir; 587/25 (STARTTLS) desteklenmez |
+| `whatsapp_send` | worker | `credential` | WhatsApp Cloud API; `message_type`: `text` (son 24 saatte yazan kişiye) ya da `template` |
 
 Ortak alanlar: `depends_on` (giriş düğümleri için `"$trigger"`), `run_if`, `retry`, `on_error`
 (`stop` / `continue` / `fallback_node`), `fallback_node_id`, `compensation_node_id`,

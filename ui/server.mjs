@@ -36,6 +36,9 @@ const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/nodes.js': ['nodes.js', 'text/javascript; charset=utf-8'],
+  '/credentials.js': ['credentials.js', 'text/javascript; charset=utf-8'],
+  '/editor.js': ['editor.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
 
@@ -88,11 +91,15 @@ const server = http.createServer(async (req, res) => {
 
       const body = req.method === 'GET' ? undefined : await readBody(req);
       const target = `${GATEWAY}${url.pathname.slice(4)}${url.search}`;
+      // Her "Çalıştır" tıklaması benzersiz bir anahtar gönderir; iletilmezse gateway anahtarı girdiden
+      // türetir ve aynı girdiyle yeni çalıştırma yerine eskisinin sonucunu döndürür.
+      const idem = req.headers['x-idempotency-key'];
       const upstream = await fetch(target, {
         method: req.method,
         headers: {
           authorization: `Bearer ${TOKEN}`,
           ...(body && body.length > 0 ? { 'content-type': 'application/json' } : {}),
+          ...(typeof idem === 'string' && /^[\x21-\x7e]{1,255}$/.test(idem) ? { 'x-idempotency-key': idem } : {}),
         },
         body: body && body.length > 0 ? body : undefined,
       });

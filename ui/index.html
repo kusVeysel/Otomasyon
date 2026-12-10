@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OtonomSistem</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/nodes.js" defer></script>
+  <script src="/credentials.js" defer></script>
+  <script src="/editor.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -12,13 +15,54 @@
     <h1>OtonomSistem</h1>
     <span id="health" class="pill">bağlanıyor…</span>
     <button id="approvalsBtn" class="ghost">Bekleyen onaylar <span id="approvalCount" class="count">0</span></button>
-    <button id="newBtn" class="ghost">+ Yeni akış</button>
+    <button id="credsBtn" class="ghost">🔑 Kimlik bilgileri</button>
+    <button id="newBtn" class="primary">+ Yeni akış</button>
   </header>
 
-  <main>
+  <!-- Görsel akış editörü -->
+  <div id="view-editor" class="editor" hidden>
+    <div class="ed-toolbar">
+      <button id="edBack" class="ghost">← Akışlar</button>
+      <input id="edName" type="text" placeholder="Akış adı" spellcheck="false" autocomplete="off">
+      <span id="edStatus" class="ed-status muted"></span>
+      <span class="ed-spacer"></span>
+      <span id="edRunStatus" class="ed-runstatus"></span>
+      <button id="edCreds" class="ghost" title="API anahtarları ve şifreler">🔑</button>
+      <button id="edJson" class="ghost" title="Akış tanımını JSON olarak gör / içe aktar">{ } JSON</button>
+      <button id="edValidate">Doğrula</button>
+      <button id="edSave">Kaydet</button>
+      <button id="edRun" class="primary">▶ Çalıştır</button>
+    </div>
+    <div class="ed-body">
+      <div class="ed-palette">
+        <input id="edSearch" type="search" placeholder="Düğüm ara…" autocomplete="off">
+        <div id="edPalList"></div>
+      </div>
+      <div id="edCanvas" class="ed-canvas">
+        <div id="edWorld" class="ed-world">
+          <svg id="edEdges" class="ed-edges"></svg>
+          <div id="edNodes"></div>
+          <button id="edEdgeDel" class="ed-edge-del" title="Bağlantıyı sil" hidden>✕</button>
+        </div>
+        <div id="edHint" class="ed-hint">Soldaki listeden bir düğümü buraya sürükleyin<br><span class="muted small">ya da üzerine tıklayın</span></div>
+        <div id="edIssues" class="ed-issues" hidden></div>
+        <div id="edFlash" class="ed-flash" hidden></div>
+        <div class="ed-zoom">
+          <button id="edZoomOut" class="ghost" title="Uzaklaş">−</button>
+          <span id="edZoomLabel">100%</span>
+          <button id="edZoomIn" class="ghost" title="Yakınlaş">+</button>
+          <button id="edFit" class="ghost" title="Tümünü göster">⤢</button>
+        </div>
+      </div>
+      <div id="edProps" class="ed-props"></div>
+    </div>
+  </div>
+
+  <main id="view-main">
     <aside>
       <h2>İş akışları</h2>
       <ul id="workflows" class="list"></ul>
+      <button id="newJsonBtn" class="ghost small">JSON'dan içe aktar…</button>
     </aside>
 
     <section id="detail">
@@ -32,15 +76,24 @@
             <p id="wfMeta" class="muted small"></p>
           </div>
           <div class="tabs">
+            <button id="openEditorBtn" class="primary">✎ Editörde aç</button>
             <button data-tab="run" class="tab active">Çalıştır</button>
             <button data-tab="history" class="tab">Geçmiş</button>
-            <button data-tab="edit" class="tab">Düzenle</button>
+            <button data-tab="edit" class="tab">JSON</button>
           </div>
         </div>
 
         <div id="tab-run" class="tabpane">
-          <label class="lbl">Girdi (JSON) — <span class="muted">akış bunu <code>$trigger</code> olarak görür</span></label>
-          <textarea id="input" rows="5" spellcheck="false"></textarea>
+          <div class="io2">
+            <div class="io2col">
+              <label class="lbl">Girdi (JSON) — <span class="muted">akış bunu <code>$trigger</code> olarak görür</span></label>
+              <textarea id="input" rows="12" spellcheck="false"></textarea>
+            </div>
+            <div class="io2col">
+              <label class="lbl">Örnek veri <button id="useExample" class="ghost small">← Sola kopyala</button></label>
+              <textarea id="inputExample" rows="12" spellcheck="false" readonly></textarea>
+            </div>
+          </div>
           <div class="row">
             <button id="runBtn" class="primary">▶ Çalıştır</button>
             <span id="runMsg" class="muted"></span>
@@ -80,8 +133,47 @@
     </section>
   </main>
 
+  <dialog id="credDlg" class="wide">
+    <h3>🔑 Kimlik bilgileri</h3>
+    <p class="muted small">API anahtarları ve şifreler kasada (vault) şifreli saklanır. Kaydettikten sonra değer bir daha gösterilmez; yalnızca adıyla seçilir.</p>
+    <div id="credList"></div>
+    <div class="cred-form">
+      <h4>Ekle / güncelle</h4>
+      <div class="ed-grid2">
+        <label class="lbl small">Tür <select id="credType"></select></label>
+        <label class="lbl small">Ad (akışlarda bu adla seçilir) <input id="credName" type="text" spellcheck="false" autocomplete="off"></label>
+      </div>
+      <p id="credHelp" class="ed-help"></p>
+      <div id="credFields"></div>
+      <input id="credLastSaved" type="hidden">
+      <div class="row">
+        <button id="credSave" class="primary">Kaydet</button>
+        <button id="credClose" class="ghost">Kapat</button>
+        <span id="credMsg" class="muted"></span>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="edJsonDlg" class="wide">
+    <h3>Akış tanımı (JSON)</h3>
+    <p class="muted small">Editördeki akışın motorun çalıştırdığı hâli. Başka bir akışın JSON'unu yapıştırıp "İçe aktar" ile editöre yükleyebilirsiniz.</p>
+    <textarea id="edJsonText" rows="22" spellcheck="false" class="mono"></textarea>
+    <div class="row">
+      <button id="edJsonImport">İçe aktar</button>
+      <button id="edJsonCopy" class="ghost">Kopyala</button>
+      <button id="edJsonClose" class="ghost">Kapat</button>
+      <span id="edJsonMsg" class="muted"></span>
+    </div>
+  </dialog>
+
+  <dialog id="edInfoDlg">
+    <h3 id="edInfoTitle"></h3>
+    <pre id="edInfoBody" class="secret"></pre>
+    <div class="row"><button id="edInfoClose" class="ghost">Kapat</button></div>
+  </dialog>
+
   <dialog id="newDlg">
-    <h3>Yeni iş akışı</h3>
+    <h3>JSON'dan akış oluştur</h3>
     <p class="muted small">Akış JSON'unu yapıştırın (örnekler: <code>examples/</code> klasörü).</p>
     <textarea id="newJson" rows="20" spellcheck="false"></textarea>
     <pre id="newIssues" class="issues" hidden></pre>

@@ -71,6 +71,116 @@ export const AgentParamsSchema = AgentDefinitionSchema.extend({
   approval_timeout_s: z.number().int().min(60).max(30 * 86_400).default(86_400),
 }).strict();
 
+// ---- Integration nodes -------------------------------------------------------------------------
+// Each one takes a `credential` param holding a single `{{ $secrets.<name> }}` template. It is the
+// only param in which secrets may appear, and it is resolved at the call site only.
+
+const CREDENTIAL_TEMPLATE = z.string().regex(/^\s*\{\{\s*\$secrets\.[A-Za-z_][A-Za-z0-9_]*\s*\}\}\s*$/, 'credential must be a single {{ $secrets.<name> }} template');
+
+export const LLM_PROVIDERS = ['local', 'openai', 'gemini', 'anthropic'] as const;
+export type LlmProvider = (typeof LLM_PROVIDERS)[number];
+
+export const LlmChatParamsSchema = z
+  .object({
+    provider: z.enum(LLM_PROVIDERS),
+    model: z.string().min(1).max(200).optional(),
+    system: z.string().max(200_000).optional(),
+    prompt: z.string().min(1, 'prompt is empty after expression resolution').max(500_000),
+    temperature: z.number().min(0).max(2).optional(),
+    max_tokens: z.number().int().min(1).max(128_000).optional(),
+    json: z.boolean().default(false),
+    credential: z.unknown().optional(),
+  })
+  .strict();
+
+const LlmChatDefinitionSchema = z
+  .object({
+    provider: z.enum(LLM_PROVIDERS),
+    model: z.string().min(1).max(200).optional(),
+    system: z.string().max(200_000).optional(),
+    prompt: z.string().min(1).max(500_000),
+    temperature: orTemplate(z.number().min(0).max(2)).optional(),
+    max_tokens: orTemplate(z.number().int().min(1).max(128_000)).optional(),
+    json: z.boolean().optional(),
+    credential: CREDENTIAL_TEMPLATE.optional(),
+  })
+  .strict()
+  .superRefine((p, ctx) => {
+    if (p.provider !== 'local' && !p.credential) {
+      ctx.addIssue({ code: 'custom', path: ['credential'], message: `a credential is required for provider "${p.provider}"` });
+    }
+    if (p.provider === 'anthropic' && p.temperature !== undefined) {
+      // Claude API version 2026-10-21 rejects sampling parameters with HTTP 400.
+      ctx.addIssue({ code: 'custom', path: ['temperature'], message: 'temperature is not supported by the Claude API (2026-10-21)' });
+    }
+  });
+
+export const EMAIL_MAX_COUNT = 10;
+
+const ADDRESS_LIST = z.union([z.string().min(1).max(8_000), z.array(z.string().min(3).max(320)).min(1).max(100)]);
+
+export const EmailSendParamsSchema = z
+  .object({
+    to: ADDRESS_LIST,
+    cc: ADDRESS_LIST.optional(),
+    subject: z.string().max(900),
+    text: z.string().max(2_000_000).optional(),
+    html: z.string().max(2_000_000).optional(),
+    from_name: z.string().max(200).optional(),
+    /** How many copies to send (sequentially, 1 s apart). Hard-capped to limit abuse. */
+    count: z.number().int().min(1).max(EMAIL_MAX_COUNT).default(1),
+    credential: z.unknown().optional(),
+  })
+  .strict()
+  .refine((p) => (p.text !== undefined && p.text !== '') || (p.html !== undefined && p.html !== ''), { path: ['text'], message: 'text or html is required' });
+
+const EmailSendDefinitionSchema = z
+  .object({
+    to: ADDRESS_LIST,
+    cc: ADDRESS_LIST.optional(),
+    subject: z.string().max(900),
+    text: z.string().max(2_000_000).optional(),
+    html: z.string().max(2_000_000).optional(),
+    from_name: z.string().max(200).optional(),
+    count: orTemplate(z.number().int().min(1).max(EMAIL_MAX_COUNT)).optional(),
+    credential: CREDENTIAL_TEMPLATE,
+  })
+  .strict()
+  .refine((p) => Boolean(p.text) || Boolean(p.html), { path: ['text'], message: 'text or html is required' });
+
+export const WhatsAppSendParamsSchema = z
+  .object({
+    to: z.string().regex(/^\d{8,15}$/, 'to must be a phone number with country code, digits only (e.g. 905321234567)'),
+    message_type: z.enum(['text', 'template']).default('text'),
+    text: z.string().max(4_096).optional(),
+    template_name: z.string().min(1).max(512).optional(),
+    template_language: z.string().min(2).max(15).default('en_US'),
+    preview_url: z.boolean().default(false),
+    credential: z.unknown().optional(),
+  })
+  .strict()
+  .superRefine((p, ctx) => {
+    if (p.message_type === 'text' && !p.text) ctx.addIssue({ code: 'custom', path: ['text'], message: 'text is required for message_type "text"' });
+    if (p.message_type === 'template' && !p.template_name) ctx.addIssue({ code: 'custom', path: ['template_name'], message: 'template_name is required for message_type "template"' });
+  });
+
+const WhatsAppSendDefinitionSchema = z
+  .object({
+    to: z.union([z.string().min(1).max(64), z.number().int().positive()]),
+    message_type: z.enum(['text', 'template']).optional(),
+    text: z.string().max(4_096).optional(),
+    template_name: z.string().min(1).max(512).optional(),
+    template_language: z.string().min(2).max(15).optional(),
+    preview_url: z.boolean().optional(),
+    credential: CREDENTIAL_TEMPLATE,
+  })
+  .strict()
+  .superRefine((p, ctx) => {
+    const type = p.message_type ?? 'text';
+    if (type === 'text' && !p.text) ctx.addIssue({ code: 'custom', path: ['text'], message: 'text is required for message_type "text"' });
+    if (type === 'template' && !p.template_name) ctx.addIssue({ code: 'custom', path: ['template_name'], message: 'template_name is required for message_type "template"' });
+  });
+
 export interface NodeTypeSpec {
   paramsSchema: z.ZodTypeAny;
   /** Top-level param keys in which `$secrets.*` may appear (authorised injection points). */
@@ -141,6 +251,48 @@ export const NODE_TYPE_SPECS: Readonly<Record<NodeType, NodeTypeSpec>> = {
     }),
     sandboxed: false,
   },
+  llm_chat: {
+    paramsSchema: LlmChatParamsSchema,
+    secretParamKeys: ['credential'],
+    rawParamKeys: [],
+    paramTypes: { temperature: { type: 'number' }, max_tokens: { type: 'number' } },
+    outputType: () => ({
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+        json: ANY,
+        model: { type: 'string' },
+        provider: { type: 'string' },
+        usage: { type: 'object' },
+      },
+      additional: false,
+    }),
+    sandboxed: false,
+  },
+  email_send: {
+    paramsSchema: EmailSendParamsSchema,
+    secretParamKeys: ['credential'],
+    rawParamKeys: [],
+    paramTypes: {},
+    outputType: () => ({
+      type: 'object',
+      properties: { accepted: { type: 'array', items: { type: 'string' } }, message_id: { type: 'string' }, response: { type: 'string' }, sent: { type: 'number' } },
+      additional: false,
+    }),
+    sandboxed: false,
+  },
+  whatsapp_send: {
+    paramsSchema: WhatsAppSendParamsSchema,
+    secretParamKeys: ['credential'],
+    rawParamKeys: [],
+    paramTypes: {},
+    outputType: () => ({
+      type: 'object',
+      properties: { message_id: { type: 'string' }, to: { type: 'string' }, status: { type: 'string' } },
+      additional: false,
+    }),
+    sandboxed: false,
+  },
 };
 
 /**
@@ -169,6 +321,12 @@ export function definitionParamsSchema(type: NodeType): z.ZodTypeAny {
         .strict();
     case 'human_approval':
       return HumanApprovalParamsSchema.extend({ timeout_s: orTemplate(z.number().int().min(60).max(30 * 86_400)).optional() });
+    case 'llm_chat':
+      return LlmChatDefinitionSchema;
+    case 'email_send':
+      return EmailSendDefinitionSchema;
+    case 'whatsapp_send':
+      return WhatsAppSendDefinitionSchema;
     default:
       return NODE_TYPE_SPECS[type].paramsSchema;
   }

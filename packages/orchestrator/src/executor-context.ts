@@ -85,6 +85,26 @@ export async function resolveWithSecrets(ctx: NodeExecutionContext, value: unkno
   return resolveDeep(value, { ...ctx.scope, secrets });
 }
 
+/** Validates resolved params against a runtime schema, converting zod issues to an engine error. */
+export function parseOrThrow<T>(
+  schema: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } } },
+  value: unknown,
+  what: string,
+): T {
+  const r = schema.safeParse(value);
+  if (!r.success) {
+    throw new EngineError('VALIDATION_FAILED', `Invalid ${what} after expression resolution`, {
+      details: { issues: r.error.issues.map((i) => ({ path: i.path.map(String).join('.'), message: i.message })) },
+    });
+  }
+  return r.data;
+}
+
+/** Merges compensation overrides (already resolved values) over resolved params. */
+export function applyOverrides(ctx: NodeExecutionContext, resolved: Record<string, unknown>): Record<string, unknown> {
+  return ctx.paramOverrides ? { ...resolved, ...ctx.paramOverrides } : resolved;
+}
+
 /**
  * Resolves all params for persistence: secret-bearing keys keep their raw template text (which
  * contains no secret material), raw keys (code) are kept verbatim.

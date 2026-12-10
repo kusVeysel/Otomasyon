@@ -89,17 +89,36 @@ async function loadWorkflows() {
         el('div', { class: 'sub' }, `${w.trigger} · ${w.node_count} düğüm · v${w.version}`)),
     ),
   );
-  if (data.items.length === 0) ul.append(el('li', { class: 'sub' }, 'Henüz akış yok. "+ Yeni akış" ile ekleyin.'));
+  if (data.items.length === 0) ul.append(el('li', { class: 'sub' }, 'Henüz akış yok. "+ Yeni akış" ile görsel editörde oluşturun.'));
 }
 
-function guessInput(def) {
-  // Akışta kullanılan $trigger.<alan> adlarından boş bir girdi şablonu üret.
+// Akışta kullanılan $trigger.<alan> adlarını topla.
+function triggerKeys(def) {
   const keys = new Set();
   const text = JSON.stringify(def);
   for (const m of text.matchAll(/\$trigger\.([A-Za-z_][A-Za-z0-9_]*)/g)) keys.add(m[1]);
   if (def.trigger?.payload_schema?.properties) Object.keys(def.trigger.payload_schema.properties).forEach((k) => keys.add(k));
+  return [...keys];
+}
+
+function guessInput(def) {
+  // Soldaki alan: boş girdi şablonu (kullanıcı doldurur).
   const obj = {};
-  for (const k of keys) obj[k] = '';
+  for (const k of triggerKeys(def)) obj[k] = '';
+  return JSON.stringify(obj, null, 2);
+}
+
+// Sağdaki alan: yaygın alan adları için örnek değerlerle dolu bir örnek.
+const ORNEK_DEGER = {
+  sehir: 'İzmir', city: 'İzmir', mesaj: 'Ürünü iade etmek istiyorum', message: 'Ürünü iade etmek istiyorum',
+  ad: 'Ahmet Yılmaz', name: 'Ahmet Yılmaz', email: 'ornek@site.com', konu: 'Teslimat gecikmesi',
+  urun: 'Kablosuz kulaklık', siparis_no: 'SP-10234', tutar: 499.9, adet: 2,
+};
+function exampleInput(def) {
+  const keys = triggerKeys(def);
+  if (keys.length === 0) return '{}';
+  const obj = {};
+  for (const k of keys) obj[k] = ORNEK_DEGER[k] ?? 'örnek değer';
   return JSON.stringify(obj, null, 2);
 }
 
@@ -114,6 +133,9 @@ async function selectWorkflow(id) {
   const types = workflow.definition.nodes.map((n) => `${n.id} (${n.type})`).join(' → ');
   $('wfMeta').textContent = `Sürüm ${workflow.version} · tetik: ${workflow.definition.trigger.type} · ${types}`;
   $('input').value = guessInput(workflow.definition);
+  // Editörde girilen test verisi varsa sağdaki örnek odur.
+  const sample = workflow.definition.ui?.sample_input;
+  $('inputExample').value = sample ? JSON.stringify(sample, null, 2) : exampleInput(workflow.definition);
   $('editor').value = JSON.stringify(workflow.definition, null, 2);
   $('editMsg').textContent = '';
   $('editIssues').hidden = true;
@@ -369,15 +391,52 @@ async function saveNew() {
   }
 }
 
+// ---- görsel editör ----------------------------------------------------------------------------------
+function showEditor(on) {
+  $('view-editor').hidden = !on;
+  $('view-main').hidden = on;
+  $('newBtn').hidden = on;
+}
+
+async function openEditor(id) {
+  clearTimeout(state.pollTimer);
+  showEditor(true);
+  try {
+    await window.OtonomEditor.open(id ?? null);
+  } catch (err) {
+    showEditor(false);
+    alert(`Editör açılamadı: ${err.message}`);
+  }
+}
+
 // ---- başlat ---------------------------------------------------------------------------------------
 document.addEventListener('DOMContentLoaded', async () => {
+  window.OtonomCredentials.init({ api, el });
+  window.OtonomEditor.init({
+    api,
+    el,
+    onSaved: () => loadWorkflows().catch(() => {}),
+    onClose: async (id) => {
+      showEditor(false);
+      await loadWorkflows().catch(() => {});
+      if (id) await selectWorkflow(id).catch(() => {});
+    },
+    openApprovals,
+  });
+  $('newBtn').addEventListener('click', () => {
+    if (!$('view-editor').hidden && !window.OtonomEditor.close()) return;
+    openEditor(null);
+  });
+  $('openEditorBtn').addEventListener('click', () => openEditor(state.selected));
+  $('credsBtn').addEventListener('click', () => window.OtonomCredentials.open());
+  $('newJsonBtn').addEventListener('click', () => { $('newIssues').hidden = true; $('newIssues').className = 'issues'; $('newDlg').showModal(); });
   for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
   $('runBtn').addEventListener('click', run);
+  $('useExample').addEventListener('click', () => { $('input').value = $('inputExample').value; $('input').focus(); });
   $('validateBtn').addEventListener('click', () => validateJson($('editor').value, $('editIssues'), $('editMsg')));
   $('saveBtn').addEventListener('click', saveVersion);
   $('approvalsBtn').addEventListener('click', openApprovals);
   $('apClose').addEventListener('click', () => $('apDlg').close());
-  $('newBtn').addEventListener('click', () => { $('newIssues').hidden = true; $('newIssues').className = 'issues'; $('newDlg').showModal(); });
   $('newClose').addEventListener('click', () => $('newDlg').close());
   $('newValidate').addEventListener('click', async () => {
     const ok = await validateJson($('newJson').value, $('newIssues'), null);
