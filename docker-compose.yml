@@ -149,6 +149,32 @@ services:
       - sandbox_ipc:/run/sandbox
     networks: [sandbox_net]
 
+  # Web arayüzü (ui/server.mjs). Dosyalar salt okunur bağlanır: ui/ altındaki değişiklikler yenilemeyle gelir.
+  ui:
+    image: ${NODE_IMAGE:-node:22-alpine}
+    restart: unless-stopped
+    <<: *hardening
+    user: "node"
+    working_dir: /app/ui
+    command: ["node", "server.mjs"]
+    environment:
+      UI_HOST: 0.0.0.0
+      UI_PORT: 3000
+      GATEWAY_URL: http://api-gateway:8080
+      OTONOM_TOKEN: ${BOOTSTRAP_ADMIN_TOKEN:?BOOTSTRAP_ADMIN_TOKEN .env içinde olmalı}
+    ports:
+      - "127.0.0.1:${UI_HOST_PORT:-3000}:3000"
+    volumes:
+      - ./ui:/app/ui:ro
+    networks: [control_net]
+    depends_on:
+      api-gateway: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   ollama:
     image: ollama/ollama:latest
     profiles: ["llm"]

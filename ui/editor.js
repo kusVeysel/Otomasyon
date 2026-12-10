@@ -891,6 +891,7 @@
       markDirty();
       renderNodes();
       renderProps();
+      renderPalette();
     });
     const sample = textControl('json', ed.trigger.sample, { rows: 8 }, (v) => {
       ed.trigger.sample = v;
@@ -1202,9 +1203,109 @@
 
   // ---- palet ------------------------------------------------------------------------------------------
 
+  // Tetikleyici türleri: akışta tek tetikleyici olduğu için bunlar yeni düğüm eklemez, onun türünü değiştirir.
+  const TRIGGER_ITEMS = [
+    { type: 'manual', label: 'Manuel', sub: '▶ Çalıştır ile', icon: '▶', color: '#64748b', desc: 'Akışı siz ▶ Çalıştır düğmesiyle başlatırsınız.' },
+    { type: 'schedule', label: 'Zamanlayıcı', sub: 'Her gün 08:00, her saat…', icon: '⏰', color: '#0d9488', desc: 'Akış belirlediğiniz saatlerde kendiliğinden çalışır (zamanlama, cron).' },
+    { type: 'webhook', label: 'Webhook', sub: 'Dış sistemden HTTP', icon: '⇢', color: '#64748b', desc: 'Başka bir sistem imzalı HTTP isteğiyle akışı başlatır.' },
+  ];
+
+  function setTriggerType(type) {
+    if (ed.trigger.type !== type) {
+      ed.trigger.type = type;
+      markDirty();
+    }
+    select({ type: 'trigger' });
+    const p = ed.trigger;
+    ensureVisible(p.x, p.y);
+    flash(type === 'schedule' ? 'Tetikleyici Zamanlayıcı oldu: sağdan saat ve sıklığı seçin.' : `Tetikleyici: ${TRIGGER_ITEMS.find((t) => t.type === type).label}`);
+  }
+
+  // ---- düğüm bilgi penceresi (sol listede tıklama) -------------------------------------------------
+
+  let infoKey = null;
+
+  function infoSection(title, ...content) {
+    const body = content.flat().filter(Boolean);
+    if (!body.length) return null;
+    return H.el('section', { class: 'nd-sec' }, H.el('h4', {}, title), ...body);
+  }
+
+  const infoList = (items, ordered) => (items && items.length ? H.el(ordered ? 'ol' : 'ul', { class: 'nd-list' }, ...items.map((x) => H.el('li', {}, x))) : null);
+
+  function openNodeInfo(key) {
+    const docs = (window.OtonomNodeDocs || {})[key] || {};
+    const isTrigger = key.startsWith('trigger:');
+    const t = isTrigger ? TRIGGER_ITEMS.find((x) => x.type === key.slice('trigger:'.length)) : null;
+    const d = isTrigger ? t : N.KINDS[key];
+    if (!d) return;
+    infoKey = key;
+    const cat = isTrigger ? 'Tetikleyici (başlangıç)' : (N.CATEGORIES.find((c) => c.id === d.category) || {}).label;
+    const iconEl = H.el('div', { class: 'ed-icon' }, d.icon);
+    iconEl.style.background = d.color;
+    $('edNodeHead').replaceChildren(iconEl,
+      H.el('div', {}, H.el('h3', {}, d.label), H.el('div', { class: 'muted small' }, [d.sub, cat].filter(Boolean).join(' · '))));
+
+    const fields = isTrigger ? [] : d.fields || [];
+    const fieldRows = fields.map((f) => H.el('li', {}, H.el('b', {}, f.label), f.required ? H.el('span', { class: 'nd-req' }, ' zorunlu') : null, f.help ? H.el('div', { class: 'muted small' }, f.help) : null));
+    const idBase = isTrigger ? null : d.idBase || key;
+    const outs = isTrigger ? [] : d.outputs === null ? [{ path: '<anahtar>', label: 'Çıktı JSON\'unda yazdığınız her anahtar' }] : d.outputs || [];
+    const outRows = outs.map((o) => H.el('li', {}, H.el('code', {}, `{{ $nodes.${idBase}.data.payload.${o.path} }}`), H.el('span', { class: 'muted small' }, ` — ${o.label}`)));
+
+    const body = [
+      H.el('p', { class: 'nd-lead' }, docs.purpose || d.desc),
+      infoSection('Ne zaman kullanılır?', infoList(docs.uses)),
+      infoSection('Nasıl kullanılır?', infoList(docs.steps, true)),
+      infoSection('Ayarlar', fieldRows.length ? H.el('ul', { class: 'nd-list nd-fields' }, ...fieldRows) : null),
+      infoSection('Çıktısı (sonraki düğümlerde)', outRows.length ? H.el('ul', { class: 'nd-list' }, ...outRows) : null,
+        outRows.length ? H.el('p', { class: 'muted small' }, `"${idBase}" yerine tuvaldeki düğümün kimliğini yazın; sağ paneldeki veri listesinden tıklayarak da ekleyebilirsiniz.`) : null),
+      infoSection('Örnek akış', docs.example ? H.el('div', { class: 'nd-example' }, docs.example) : null),
+      infoSection('Gerekenler', docs.needs ? H.el('p', {}, docs.needs) : null),
+      infoSection('İpuçları ve dikkat', infoList(docs.tips)),
+    ].filter(Boolean);
+    $('edNodeBody').replaceChildren(...body);
+    $('edNodeBody').scrollTop = 0;
+    $('edNodeAdd').textContent = isTrigger
+      ? (ed && ed.trigger.type === t.type ? '✓ Şu anki tetikleyici' : '⏵ Tetikleyici yap')
+      : '＋ Tuvale ekle';
+    $('edNodeAdd').disabled = Boolean(isTrigger && ed && ed.trigger.type === t.type);
+    $('edNodeHint').textContent = isTrigger
+      ? 'İpucu: bu öğeyi tuvale sürükleyerek de tetikleyiciyi değiştirebilirsiniz.'
+      : 'İpucu: düğümü sol listeden tuvalde istediğiniz yere sürükleyerek ekleyin.';
+    $('edNodeDlg').showModal();
+  }
+
+  function addFromInfo() {
+    const key = infoKey;
+    $('edNodeDlg').close();
+    if (!key) return;
+    if (key.startsWith('trigger:')) {
+      setTriggerType(key.slice('trigger:'.length));
+      renderPalette();
+    } else addNodeAfterSelection(key);
+  }
+
   function renderPalette() {
     const q = $('edSearch').value.trim().toLocaleLowerCase('tr');
-    const groups = N.CATEGORIES.map((cat) => {
+    const trig = TRIGGER_ITEMS.filter((t) => !q || `${t.label} ${t.sub} ${t.desc} tetikleyici zaman`.toLocaleLowerCase('tr').includes(q));
+    const trigGroup = trig.length
+      ? H.el('div', { class: 'ed-pal-group' },
+          H.el('div', { class: 'ed-pal-cat' }, 'Tetikleyici (başlangıç)'),
+          ...trig.map((t) => {
+            const iconEl = H.el('div', { class: 'ed-icon sm' }, t.icon);
+            iconEl.style.background = t.color;
+            const active = ed && ed.trigger.type === t.type;
+            const item = H.el('div', { class: `ed-pal-item${active ? ' active' : ''}`, draggable: 'true', title: `${t.desc}\n\nTuvale sürükleyin: akışın tetikleyicisi bu olur. Tıklayın: ayrıntılı bilgi.` },
+              iconEl, H.el('div', {}, H.el('div', { class: 'ed-pal-label' }, t.label, active ? H.el('span', { class: 'okmsg small' }, ' ✓') : null), H.el('div', { class: 'ed-pal-sub' }, t.sub)));
+            item.addEventListener('dragstart', (ev) => {
+              ev.dataTransfer.setData(DND_TYPE, `trigger:${t.type}`);
+              ev.dataTransfer.effectAllowed = 'copy';
+            });
+            item.addEventListener('click', () => openNodeInfo(`trigger:${t.type}`));
+            return item;
+          }))
+      : null;
+    const groups = [trigGroup, ...N.CATEGORIES.map((cat) => {
       const items = Object.entries(N.KINDS).filter(([, d]) => d.category === cat.id && (!q || `${d.label} ${d.sub} ${d.desc}`.toLocaleLowerCase('tr').includes(q)));
       if (!items.length) return null;
       return H.el('div', { class: 'ed-pal-group' },
@@ -1212,16 +1313,16 @@
         ...items.map(([kind, d]) => {
           const iconEl = H.el('div', { class: 'ed-icon sm' }, d.icon);
           iconEl.style.background = d.color;
-          const item = H.el('div', { class: 'ed-pal-item', draggable: 'true', title: `${d.desc}\n\nTuvale sürükleyin ya da tıklayın.` },
+          const item = H.el('div', { class: 'ed-pal-item', draggable: 'true', title: `${d.desc}\n\nTuvale sürükleyin: eklenir. Tıklayın: ayrıntılı bilgi.` },
             iconEl, H.el('div', {}, H.el('div', { class: 'ed-pal-label' }, d.label), H.el('div', { class: 'ed-pal-sub' }, d.sub)));
           item.addEventListener('dragstart', (ev) => {
             ev.dataTransfer.setData(DND_TYPE, kind);
             ev.dataTransfer.effectAllowed = 'copy';
           });
-          item.addEventListener('click', () => addNodeAfterSelection(kind));
+          item.addEventListener('click', () => openNodeInfo(kind));
           return item;
         }));
-    }).filter(Boolean);
+    })].filter(Boolean);
     $('edPalList').replaceChildren(...(groups.length ? groups : [H.el('p', { class: 'muted small' }, 'Eşleşen düğüm yok.')]));
   }
 
@@ -1407,6 +1508,7 @@
     $('edName').value = ed.name;
     $('edJsonDlg').close();
     renderAll();
+    renderPalette();
     fit();
     setStatus('JSON içe aktarıldı — kaydetmeyi unutmayın', 'warnmsg');
   }
@@ -1498,6 +1600,12 @@
     });
     canvas.addEventListener('drop', (e) => {
       const kind = e.dataTransfer.getData(DND_TYPE);
+      if (kind.startsWith('trigger:')) {
+        e.preventDefault();
+        setTriggerType(kind.slice('trigger:'.length));
+        renderPalette();
+        return;
+      }
       if (!N.KINDS[kind]) return;
       e.preventDefault();
       const w = toWorld(e.clientX, e.clientY);
@@ -1530,6 +1638,9 @@
     });
     $('edJsonClose').addEventListener('click', () => $('edJsonDlg').close());
     $('edInfoClose').addEventListener('click', () => $('edInfoDlg').close());
+    $('edNodeClose').addEventListener('click', () => $('edNodeDlg').close());
+    $('edNodeAdd').addEventListener('click', addFromInfo);
+    $('edNodeDlg').addEventListener('click', (e) => { if (e.target === $('edNodeDlg')) $('edNodeDlg').close(); });
   }
 
   window.OtonomEditor = { init, open, close, isDirty };

@@ -64,8 +64,23 @@ Windows'ta sandbox soketi `\\.\pipe\otonom-sandbox` named pipe'ıdır.
 
 ## Web arayüzü
 
-`ui\baslat.cmd` dosyasına çift tıklayın ya da proje klasöründe `node ui/server.mjs` (veya `pnpm ui`)
-çalıştırıp **http://127.0.0.1:3000** adresini açın. Docker yığını açık olmalıdır.
+Arayüz Docker yığınının bir parçasıdır (`ui` servisi): `docker compose up -d` ile birlikte açılır,
+**http://127.0.0.1:3000** adresinden kullanılır. `ui/` klasörü kapsayıcıya salt okunur bağlıdır; arayüz
+dosyalarındaki değişiklikler sayfa yenilenince gelir (yeni bir dosya eklenirse `docker compose restart ui`).
+Docker olmadan denemek için `node ui/server.mjs` (veya `ui\baslat.cmd`) da çalışır; ikisi aynı anda çalışamaz
+(ikisi de 3000 portunu kullanır).
+
+### Sürekli açık çalıştırma
+
+Tüm servisler `restart: unless-stopped` ile tanımlıdır: Docker Desktop açıldığında kendiliğinden kalkarlar.
+Bunun için:
+
+1. Docker Desktop → Settings → General → **Start Docker Desktop when you sign in** açık olsun.
+2. Yerel LLM için Ollama Windows açılışında başlasın (kurulum bunu Başlangıç klasörüne ekler).
+3. Bilgisayar uykuya geçmesin (Ayarlar → Sistem → Güç → Uyku: **Hiçbir zaman**; dizüstünde kapak
+   kapatma davranışı da "Hiçbir şey yapma" olmalı). Uyuyan ya da kapalı bilgisayarda zamanlanmış akışlar
+   çalışmaz; kaçan zamanlar en fazla 2 dakika geriye kadar telafi edilir.
+4. Tümünü durdurmak için `docker compose stop`; yeniden başlatmak için `docker compose up -d`.
 
 - Soldan akışı seçin, girdiyi JSON olarak yazın, **Çalıştır**'a basın (Ctrl+Enter da olur).
   Ajanın adımları, düğüm durumları ve sonuç canlı güncellenir.
@@ -159,6 +174,7 @@ powershell -ExecutionPolicy Bypass -File scripts\onay-ver.ps1 -OnayId <id> -Kara
 | `examples/web-sayfasi-ozet.json` | Verilen adresteki sayfanın metnini çıkarıp 5 maddede özetler | Sitenin alan adı allowlist'te (ör. `tr.wikipedia.org`) |
 | `examples/gunluk-hava-maili.json` | **Zamanlayıcı**: her sabah 07:30 hava tahmini + yorum maili | `api.open-meteo.com`, `smtp.gmail.com`, `gmail` |
 | `examples/haber-ozeti.json` | **Zamanlayıcı**: hafta içi 09:00 BBC Türkçe RSS özet maili | `feeds.bbci.co.uk`, `smtp.gmail.com`, `gmail` |
+| `examples/sabah-brifingi.json` | **Zamanlayıcı + 2 Koşul + paralel kollar**: hafta içi 07:45 tarih, hava ve haberleri paralel toplar; yağış eşiğine göre şemsiye notu seçer, LLM haberleri JSON olarak analiz eder, birleşik brifing maili atar; önemli gelişme varsa ayrıca uyarı maili | `api.open-meteo.com`, `feeds.bbci.co.uk`, `smtp.gmail.com`, `gmail` |
 
 `.env` değiştirildikten sonra: `docker compose up -d orchestrator-worker`.
 

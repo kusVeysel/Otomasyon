@@ -1,0 +1,147 @@
+{
+  "name": "Akıllı sabah brifingi",
+  "description": "Hafta içi 07:45'te tarih, hava durumu ve haberleri paralel toplar. Yağmur ihtimaline göre (Koşul) not ekler, haberleri LLM ile analiz eder, hepsini tek bir sabah brifingi maili olarak gönderir. Önemli bir gelişme varsa ayrıca uyarı maili atar.",
+  "trigger": {
+    "type": "schedule",
+    "schedule": {
+      "cron": "45 7 * * 1-5",
+      "timezone": "Europe/Istanbul",
+      "payload": { "alicilar": ["ornek@gmail.com"], "sehir": "İzmir", "enlem": 38.42, "boylam": 27.14, "haber_sayisi": 6, "yagmur_esigi": 50 }
+    }
+  },
+  "nodes": [
+    {
+      "id": "tarih",
+      "type": "datetime",
+      "depends_on": ["$trigger"],
+      "params": { "timezone": "Europe/Istanbul" }
+    },
+    {
+      "id": "hava",
+      "type": "http_request",
+      "depends_on": ["$trigger"],
+      "params": {
+        "method": "GET",
+        "url": "https://api.open-meteo.com/v1/forecast",
+        "query": {
+          "latitude": "{{ $trigger.enlem }}",
+          "longitude": "{{ $trigger.boylam }}",
+          "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,weather_code",
+          "timezone": "Europe/Istanbul",
+          "forecast_days": 1
+        },
+        "response_type": "json"
+      }
+    },
+    {
+      "id": "haberler",
+      "type": "rss_read",
+      "depends_on": ["$trigger"],
+      "params": { "url": "https://feeds.bbci.co.uk/turkce/rss.xml", "limit": "{{ $trigger.haber_sayisi }}" }
+    },
+    {
+      "id": "yagmur_kontrol",
+      "type": "condition",
+      "depends_on": ["hava"],
+      "params": {
+        "value": "{{ $nodes.hava.data.payload.body.daily.precipitation_probability_max[0] }}",
+        "operator": "gte",
+        "compare": "{{ $trigger.yagmur_esigi }}"
+      }
+    },
+    {
+      "id": "semsiye_notu",
+      "type": "transform",
+      "depends_on": ["yagmur_kontrol"],
+      "run_if": "{{ $nodes.yagmur_kontrol.data.payload.passed }}",
+      "params": {
+        "output": {
+          "not": "☔ Bugün yağış ihtimali %{{ $nodes.yagmur_kontrol.data.payload.value }}. Şemsiyeni almayı unutma!"
+        }
+      }
+    },
+    {
+      "id": "gunes_notu",
+      "type": "transform",
+      "depends_on": ["yagmur_kontrol"],
+      "run_if": "{{ $nodes.yagmur_kontrol.data.payload.failed }}",
+      "params": {
+        "output": {
+          "not": "☀️ Yağış beklenmiyor (ihtimal %{{ $nodes.yagmur_kontrol.data.payload.value }}). Şemsiyeye gerek yok."
+        }
+      }
+    },
+    {
+      "id": "haber_analizi",
+      "type": "llm_chat",
+      "depends_on": ["haberler"],
+      "params": {
+        "provider": "local",
+        "system": "Tarafsız bir haber editörüsün. Yalnızca verilen haberlere dayan, uydurma bilgi ekleme. Yalnızca JSON döndür.",
+        "prompt": "Haberler:\n{{ $nodes.haberler.data.payload.text }}\n\nŞu biçimde yanıt ver:\n{\"ozet\": [\"en fazla 5 madde, her biri tek cümle\"], \"onemli_mi\": true ya da false (Türkiye'yi doğrudan etkileyen büyük bir gelişme, afet ya da acil durum varsa true), \"en_onemli\": \"en önemli haberin tek cümlelik özeti\"}",
+        "temperature": 0,
+        "json": true
+      }
+    },
+    {
+      "id": "onemli_haber",
+      "type": "condition",
+      "depends_on": ["haber_analizi"],
+      "params": { "value": "{{ $nodes.haber_analizi.data.payload.json.onemli_mi }}", "operator": "is_true" }
+    },
+    {
+      "id": "brifing",
+      "type": "llm_chat",
+      "depends_on": ["tarih", "hava", "semsiye_notu", "gunes_notu", "haber_analizi"],
+      "params": {
+        "provider": "local",
+        "system": "Samimi ama özlü bir kişisel asistansın. Türkçe yaz. Sayıları ve haberleri değiştirme, yeni bilgi ekleme.",
+        "prompt": "Bugün: {{ $nodes.tarih.data.payload.text }}\nŞehir: {{ $trigger.sehir }}\nHava (JSON): {{ $nodes.hava.data.payload.body.daily }}\nHava notu: {{ $nodes.semsiye_notu.data.payload.not ?? $nodes.gunes_notu.data.payload.not }}\nHaber özetleri: {{ $nodes.haber_analizi.data.payload.json.ozet }}\n\nBunlarla kısa bir sabah brifingi yaz:\n1) Bir cümlelik günaydın.\n2) Hava: en düşük/en yüksek sıcaklık, rüzgâr ve hava notunu aynen ekle.\n3) Gündem: haber özetlerini madde madde yaz.\n4) Güne dair kısa, olumlu bir kapanış cümlesi.",
+        "temperature": 0.4
+      }
+    },
+    {
+      "id": "brifing_maili",
+      "type": "email_send",
+      "depends_on": ["brifing"],
+      "params": {
+        "credential": "{{ $secrets.gmail }}",
+        "to": "{{ $trigger.alicilar }}",
+        "subject": "☀️ Sabah brifingi — {{ $nodes.tarih.data.payload.text }}",
+        "text": "{{ $nodes.brifing.data.payload.text }}\n\n---\nKaynak haberler:\n{{ $nodes.haberler.data.payload.text }}\n\n— OtonomSistem",
+        "from_name": "OtonomSistem Brifing"
+      },
+      "retry": { "max_attempts": 1 }
+    },
+    {
+      "id": "onemli_uyari",
+      "type": "email_send",
+      "depends_on": ["onemli_haber"],
+      "run_if": "{{ $nodes.onemli_haber.data.payload.passed }}",
+      "params": {
+        "credential": "{{ $secrets.gmail }}",
+        "to": "{{ $trigger.alicilar }}",
+        "subject": "🔴 Önemli gelişme: {{ $nodes.haber_analizi.data.payload.json.en_onemli }}",
+        "text": "{{ $nodes.haber_analizi.data.payload.json.en_onemli }}\n\nİlgili haberler:\n{{ $nodes.haberler.data.payload.text }}\n\n— OtonomSistem",
+        "from_name": "OtonomSistem Uyarı"
+      },
+      "retry": { "max_attempts": 1 }
+    }
+  ],
+  "ui": {
+    "trigger": { "x": 40, "y": 280 },
+    "nodes": {
+      "tarih": { "x": 330, "y": 60 },
+      "hava": { "x": 330, "y": 280 },
+      "haberler": { "x": 330, "y": 500 },
+      "yagmur_kontrol": { "x": 620, "y": 280 },
+      "haber_analizi": { "x": 620, "y": 500 },
+      "semsiye_notu": { "x": 910, "y": 190 },
+      "gunes_notu": { "x": 910, "y": 370 },
+      "onemli_haber": { "x": 910, "y": 600 },
+      "brifing": { "x": 1200, "y": 280 },
+      "onemli_uyari": { "x": 1200, "y": 600 },
+      "brifing_maili": { "x": 1490, "y": 280 }
+    }
+  }
+}

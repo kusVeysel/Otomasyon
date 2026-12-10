@@ -6,6 +6,7 @@
   <title>OtonomSistem</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/nodes.js" defer></script>
+  <script src="/node-docs.js" defer></script>
   <script src="/credentials.js" defer></script>
   <script src="/editor.js" defer></script>
   <script src="/app.js" defer></script>
@@ -173,6 +174,18 @@
     <h3 id="edInfoTitle"></h3>
     <pre id="edInfoBody" class="secret"></pre>
     <div class="row"><button id="edInfoClose" class="ghost">Kapat</button></div>
+  </dialog>
+
+  <dialog id="edNodeDlg" class="nd-dlg">
+    <div id="edNodeHead" class="nd-head"></div>
+    <div id="edNodeBody" class="nd-body"></div>
+    <div class="nd-foot">
+      <span id="edNodeHint" class="muted small"></span>
+      <div class="row">
+        <button id="edNodeAdd"></button>
+        <button id="edNodeClose" class="ghost">Kapat</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="newDlg">

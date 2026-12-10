@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.UI_PORT ?? 3000);
+// Varsayılan yalnızca bu bilgisayar. Docker içinde 0.0.0.0 verilir; dışarıya yine yalnızca 127.0.0.1:3000 açılır (compose ports).
+const HOST = process.env.UI_HOST ?? '127.0.0.1';
 const GATEWAY = (process.env.GATEWAY_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
 const MAX_BODY = 2 * 1024 * 1024;
 
@@ -37,6 +39,7 @@ const STATIC = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/nodes.js': ['nodes.js', 'text/javascript; charset=utf-8'],
+  '/node-docs.js': ['node-docs.js', 'text/javascript; charset=utf-8'],
   '/credentials.js': ['credentials.js', 'text/javascript; charset=utf-8'],
   '/editor.js': ['editor.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
@@ -115,7 +118,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
+server.listen(PORT, HOST, () => {
   console.log(`OtonomSistem arayüzü: http://127.0.0.1:${PORT}  (gateway: ${GATEWAY})`);
   console.log('Durdurmak için Ctrl+C.');
 });
