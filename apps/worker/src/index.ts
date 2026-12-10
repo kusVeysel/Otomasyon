@@ -8,6 +8,7 @@ import {
   NODE_QUEUE,
   PgAuditSink,
   PgCredentialStore,
+  Scheduler,
   WebhookApprovalNotifier,
   type JobPayload,
 } from '@otonom/orchestrator';
@@ -98,6 +99,10 @@ async function main(): Promise<void> {
     });
   }, config.sweepIntervalMs);
 
+  // Cron-triggered workflows. Safe to run in every worker: each slot has a fixed idempotency key.
+  const scheduler = new Scheduler({ pool, engine, logger });
+  scheduler.start();
+
   logger.info('orchestrator worker started', { concurrency: config.concurrency, llm_provider: config.llm.provider, sandbox: config.sandboxSocketPath });
 
   let stopping = false;
@@ -106,6 +111,7 @@ async function main(): Promise<void> {
     stopping = true;
     logger.info('worker shutting down', { signal });
     clearInterval(sweeper);
+    scheduler.stop();
     const force = setTimeout(() => process.exit(1), 30_000);
     force.unref();
     try {

@@ -28,6 +28,7 @@
       <span class="ed-spacer"></span>
       <span id="edRunStatus" class="ed-runstatus"></span>
       <button id="edCreds" class="ghost" title="API anahtarları ve şifreler">🔑</button>
+      <button id="edToggle" class="ghost" hidden></button>
       <button id="edJson" class="ghost" title="Akış tanımını JSON olarak gör / içe aktar">{ } JSON</button>
       <button id="edValidate">Doğrula</button>
       <button id="edSave">Kaydet</button>
@@ -74,9 +75,11 @@
             <h2 id="wfName"></h2>
             <p id="wfDesc" class="muted"></p>
             <p id="wfMeta" class="muted small"></p>
+            <p id="disabledNote" class="warnmsg small" hidden>Bu akış durduruldu: zamanlayıcı ve webhook başlatmaz, ▶ Çalıştır da çalışmaz. Açmak için "▶ Etkinleştir".</p>
           </div>
           <div class="tabs">
             <button id="openEditorBtn" class="primary">✎ Editörde aç</button>
+            <button id="toggleBtn" class="ghost"></button>
             <button data-tab="run" class="tab active">Çalıştır</button>
             <button data-tab="history" class="tab">Geçmiş</button>
             <button data-tab="edit" class="tab">JSON</button>

@@ -9,8 +9,29 @@
   const CATEGORIES = [
     { id: 'ai', label: 'Yapay Zekâ' },
     { id: 'comm', label: 'İletişim' },
-    { id: 'core', label: 'Veri ve Mantık' },
+    { id: 'web', label: 'Web\'den Veri' },
+    { id: 'logic', label: 'Mantık ve Akış' },
+    { id: 'core', label: 'Veri ve Kod' },
   ];
+
+  const CONDITION_OPS = [
+    { value: 'equals', label: 'eşittir' },
+    { value: 'not_equals', label: 'eşit değildir' },
+    { value: 'contains', label: 'içerir' },
+    { value: 'not_contains', label: 'içermez' },
+    { value: 'starts_with', label: 'ile başlar' },
+    { value: 'ends_with', label: 'ile biter' },
+    { value: 'gt', label: 'büyüktür (>)' },
+    { value: 'gte', label: 'büyük veya eşittir (≥)' },
+    { value: 'lt', label: 'küçüktür (<)' },
+    { value: 'lte', label: 'küçük veya eşittir (≤)' },
+    { value: 'is_empty', label: 'boştur' },
+    { value: 'is_not_empty', label: 'boş değildir' },
+    { value: 'is_true', label: 'doğrudur (evet/true/1)' },
+    { value: 'is_false', label: 'yanlıştır' },
+  ];
+  const UNARY_OPS = new Set(['is_empty', 'is_not_empty', 'is_true', 'is_false']);
+  const NUMERIC_OPS = new Set(['gt', 'gte', 'lt', 'lte']);
 
   // ---- Kimlik bilgisi türleri (kasadaki değerin biçimi) --------------------------------------------
   const CRED_TYPES = {
@@ -170,6 +191,48 @@
       ],
       outputs: [{ path: 'message_id', label: 'Mesaj kimliği' }, { path: 'to', label: 'Alıcı' }],
     },
+    condition: {
+      label: 'Koşul (Eğer)', sub: 'Evet / Hayır dalı', category: 'logic', icon: 'IF', color: '#a855f7', type: 'condition', idBase: 'kosul', branches: true,
+      desc: 'Bir değeri kontrol eder. Akış, sonuca göre "Evet" ya da "Hayır" çıkışına bağlı düğümlerle devam eder; diğer dal atlanır.',
+      fields: [
+        { key: 'value', label: 'Kontrol edilecek değer', type: 'text', expr: true, required: true, placeholder: '{{ $nodes.siniflandir.data.payload.json.aciliyet }}', help: 'Genellikle önceki bir adımın verisi: sağdaki listeden seçin.' },
+        { key: 'operator', label: 'Koşul', type: 'select', default: 'equals', options: CONDITION_OPS },
+        { key: 'compare', label: 'Karşılaştırılacak değer', type: 'text', expr: true, placeholder: 'yüksek', showIf: (v) => !UNARY_OPS.has(v.operator || 'equals'), help: 'Sayılar sayı olarak karşılaştırılır (10 > 9).' },
+        { key: 'case_sensitive', label: 'Büyük/küçük harf duyarlı', type: 'checkbox', showIf: (v) => !UNARY_OPS.has(v.operator || 'equals') && !NUMERIC_OPS.has(v.operator || 'equals') },
+      ],
+      outputs: [{ path: 'passed', label: 'Koşul sağlandı mı' }, { path: 'value', label: 'Kontrol edilen değer' }],
+    },
+    datetime: {
+      label: 'Tarih / Saat', sub: 'Bugün, yarın…', category: 'logic', icon: '📅', color: '#0ea5e9', type: 'datetime', idBase: 'tarih',
+      desc: 'Şu anki (ya da ileri/geri kaydırılmış) tarihi Türkçe biçimlerde verir: 10.12.2026, 08:00, Perşembe…',
+      fields: [
+        { key: 'timezone', label: 'Saat dilimi', type: 'text', suggestions: ['Europe/Istanbul', 'UTC', 'Europe/London', 'Europe/Berlin', 'America/New_York'], placeholder: 'Europe/Istanbul' },
+        { key: 'add_days', label: 'Gün ekle (yarın = 1, dün = -1)', type: 'number', step: 1, expr: true, placeholder: '0' },
+        { key: 'add_hours', label: 'Saat ekle', type: 'number', step: 1, expr: true, placeholder: '0' },
+      ],
+      outputs: [
+        { path: 'date', label: 'Tarih (10.12.2026)' }, { path: 'time', label: 'Saat (08:00)' }, { path: 'text', label: 'Uzun (10 Aralık 2026 Perşembe, 08:00)' },
+        { path: 'weekday', label: 'Gün adı' }, { path: 'month_name', label: 'Ay adı' }, { path: 'hour', label: 'Saat (sayı)' }, { path: 'iso', label: 'ISO zaman' },
+      ],
+    },
+    web_page: {
+      label: 'Web Sayfası Oku', sub: 'Sayfanın metni', category: 'web', icon: 'WEB', color: '#14b8a6', type: 'web_page', idBase: 'sayfa',
+      desc: 'Bir web sayfasını açar, reklam/menü gibi kısımları atıp okunabilir metnini çıkarır. Özetlemek için arkasına bir LLM düğümü bağlayın.',
+      fields: [
+        { key: 'url', label: 'Sayfa adresi', type: 'text', expr: true, required: true, placeholder: 'https://tr.wikipedia.org/wiki/İzmir', help: 'Sitenin alan adı .env içindeki HTTP_EGRESS_ALLOWLIST listesinde olmalı.' },
+        { key: 'max_chars', label: 'En fazla karakter', type: 'number', min: 100, max: 200000, step: 100, placeholder: '20000', help: 'Yerel modeller için 4000–6000 yeterli; çok uzun metin modeli yavaşlatır.' },
+      ],
+      outputs: [{ path: 'text', label: 'Sayfa metni' }, { path: 'title', label: 'Sayfa başlığı' }, { path: 'url', label: 'Adres' }, { path: 'length', label: 'Metin uzunluğu' }],
+    },
+    rss: {
+      label: 'RSS / Haber Oku', sub: 'Son haberler', category: 'web', icon: 'RSS', color: '#f59e0b', type: 'rss_read', idBase: 'haberler',
+      desc: 'Bir haber sitesinin ya da blogun RSS/Atom akışındaki son yazıları okur.',
+      fields: [
+        { key: 'url', label: 'RSS adresi', type: 'text', expr: true, required: true, suggestions: ['https://feeds.bbci.co.uk/turkce/rss.xml'], placeholder: 'https://feeds.bbci.co.uk/turkce/rss.xml', help: 'Sitenin alan adı HTTP_EGRESS_ALLOWLIST listesinde olmalı.' },
+        { key: 'limit', label: 'Kaç haber', type: 'number', min: 1, max: 50, step: 1, expr: true, placeholder: '10' },
+      ],
+      outputs: [{ path: 'text', label: 'Haber listesi (metin)' }, { path: 'items', label: 'Haberler (liste)' }, { path: 'count', label: 'Haber sayısı' }, { path: 'title', label: 'Akış adı' }],
+    },
     transform: {
       label: 'Veri Düzenle', sub: 'Alanları birleştir', category: 'core', icon: '{ }', color: '#3b82f6', type: 'transform', idBase: 'veri',
       desc: 'Önceki adımların verisinden yeni bir çıktı nesnesi oluşturur.',
@@ -193,7 +256,7 @@
       outputs: [],
     },
     http: {
-      label: 'HTTP İsteği', sub: 'Herhangi bir API', category: 'core', icon: 'API', color: '#06b6d4', type: 'http_request', idBase: 'http',
+      label: 'HTTP İsteği', sub: 'Herhangi bir API', category: 'web', icon: 'API', color: '#06b6d4', type: 'http_request', idBase: 'http',
       desc: 'İzin listesindeki bir adrese HTTP isteği yapar.',
       fields: [
         { key: 'method', label: 'Yöntem', type: 'select', default: 'GET', options: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => ({ value: m, label: m })) },
@@ -206,7 +269,7 @@
       outputs: [{ path: 'status', label: 'HTTP durum kodu' }, { path: 'body', label: 'Yanıt gövdesi' }, { path: 'headers', label: 'Yanıt başlıkları' }],
     },
     approval: {
-      label: 'İnsan Onayı', sub: 'Durdur ve sor', category: 'core', icon: '✋', color: '#f97316', type: 'human_approval', idBase: 'onay',
+      label: 'İnsan Onayı', sub: 'Durdur ve sor', category: 'logic', icon: '✋', color: '#f97316', type: 'human_approval', idBase: 'onay',
       desc: 'Akışı durdurur; "Bekleyen onaylar" ekranından onay verilince devam eder.',
       fields: [
         { key: 'message', label: 'Onaylayana gösterilecek mesaj', type: 'textarea', rows: 3, expr: true, required: true, default: 'Devam edilsin mi?' },
@@ -218,7 +281,10 @@
   };
 
   const LLM_PROVIDER_KIND = { openai: 'openai', gemini: 'gemini', anthropic: 'anthropic', local: 'local' };
-  const TYPE_KIND = { autonomous_agent: 'agent', email_send: 'gmail', whatsapp_send: 'whatsapp', transform: 'transform', code: 'code', http_request: 'http', human_approval: 'approval' };
+  const TYPE_KIND = {
+    autonomous_agent: 'agent', email_send: 'gmail', whatsapp_send: 'whatsapp', transform: 'transform', code: 'code', http_request: 'http', human_approval: 'approval',
+    condition: 'condition', datetime: 'datetime', web_page: 'web_page', rss_read: 'rss',
+  };
 
   /** Motor düğüm tanımından katalog türünü bulur. */
   function kindOf(node) {
@@ -350,11 +416,155 @@
     return def.outputs || [];
   }
 
+  // ---- Zamanlayıcı (cron) yardımcıları -----------------------------------------------------------------
+  // Motor 5 alanlı cron kullanır: dakika saat ay-günü ay hafta-günü. Form <-> cron dönüşümü ve
+  // sonraki çalışma zamanı (motordaki schedule.ts ile aynı kurallar).
+
+  const WEEKDAY_NAMES = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+  const SCHEDULE_MODES = [
+    { value: 'daily', label: 'Her gün' },
+    { value: 'weekdays', label: 'Hafta içi her gün (Pzt–Cum)' },
+    { value: 'weekly', label: 'Haftada bir' },
+    { value: 'monthly', label: 'Ayda bir' },
+    { value: 'hourly', label: 'Her saat' },
+    { value: 'minutes', label: 'Her birkaç dakikada' },
+    { value: 'custom', label: 'Özel (cron ifadesi)' },
+  ];
+  const pad2 = (n) => String(n).padStart(2, '0');
+
+  function cronToForm(cron) {
+    const f = { mode: 'custom', time: '08:00', minute: 0, every: 15, weekday: 1, monthday: 1, cron: cron || '0 8 * * *' };
+    const p = (cron || '').trim().split(/\s+/);
+    if (p.length !== 5) return f;
+    const [mi, h, dom, mon, dow] = p;
+    const num = (s, max) => (/^\d{1,2}$/.test(s) && Number(s) <= max ? Number(s) : null);
+    const m = num(mi, 59);
+    const hr = num(h, 23);
+    if (mon !== '*') return f;
+    if (m !== null && hr !== null) {
+      f.time = `${pad2(hr)}:${pad2(m)}`;
+      if (dom === '*' && dow === '*') f.mode = 'daily';
+      else if (dom === '*' && dow === '1-5') f.mode = 'weekdays';
+      else if (dom === '*' && num(dow, 7) !== null) {
+        f.mode = 'weekly';
+        f.weekday = num(dow, 7) % 7;
+      } else if (dow === '*' && num(dom, 31) !== null) {
+        f.mode = 'monthly';
+        f.monthday = num(dom, 31);
+      }
+      return f;
+    }
+    if (m !== null && h === '*' && dom === '*' && dow === '*') return { ...f, mode: 'hourly', minute: m };
+    const step = /^\*\/(\d{1,2})$/.exec(mi);
+    if (step && h === '*' && dom === '*' && dow === '*') return { ...f, mode: 'minutes', every: Number(step[1]) };
+    return f;
+  }
+
+  function formToCron(f) {
+    const [hh, mm] = /^(\d{1,2}):(\d{2})$/.test(f.time || '') ? f.time.split(':').map(Number) : [8, 0];
+    switch (f.mode) {
+      case 'daily': return `${mm} ${hh} * * *`;
+      case 'weekdays': return `${mm} ${hh} * * 1-5`;
+      case 'weekly': return `${mm} ${hh} * * ${f.weekday}`;
+      case 'monthly': return `${mm} ${hh} ${f.monthday} * *`;
+      case 'hourly': return `${f.minute} * * * *`;
+      case 'minutes': return `*/${f.every} * * * *`;
+      default: return (f.cron || '').trim();
+    }
+  }
+
+  function describeCron(cron) {
+    const f = cronToForm(cron);
+    switch (f.mode) {
+      case 'daily': return `Her gün ${f.time}`;
+      case 'weekdays': return `Hafta içi her gün ${f.time}`;
+      case 'weekly': return `Her ${WEEKDAY_NAMES[f.weekday]} ${f.time}`;
+      case 'monthly': return `Her ayın ${f.monthday}. günü ${f.time}`;
+      case 'hourly': return `Her saat :${pad2(f.minute)}`;
+      case 'minutes': return `Her ${f.every} dakikada bir`;
+      default: return `cron: ${cron}`;
+    }
+  }
+
+  function parseCronField(text, min, max) {
+    const out = new Set();
+    for (const part of text.split(',')) {
+      const m = /^(\*|\d{1,2}(?:-\d{1,2})?)(?:\/(\d{1,2}))?$/.exec(part);
+      if (!m) throw new Error(`geçersiz parça "${part}"`);
+      const step = m[2] === undefined ? 1 : Number(m[2]);
+      if (step < 1) throw new Error('adım 1 veya daha büyük olmalı');
+      let lo = min;
+      let hi = max;
+      if (m[1] !== '*') {
+        const [a, b] = m[1].split('-').map(Number);
+        lo = a;
+        hi = b ?? (m[2] === undefined ? a : max);
+      }
+      if (lo < min || hi > max || lo > hi) throw new Error(`"${part}" ${min}–${max} aralığında değil`);
+      for (let v = lo; v <= hi; v += step) out.add(v);
+    }
+    return out;
+  }
+
+  /** Cron ifadesini doğrular; geçersizse Türkçe hata mesajı fırlatır. */
+  function parseCron(cron) {
+    const p = (cron || '').trim().split(/\s+/);
+    if (p.length !== 5) throw new Error('5 alan olmalı: dakika saat gün ay haftanın-günü');
+    const names = ['dakika', 'saat', 'ayın günü', 'ay', 'haftanın günü'];
+    const ranges = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+    const sets = p.map((t, i) => {
+      try {
+        return parseCronField(t, ranges[i][0], ranges[i][1]);
+      } catch (e) {
+        throw new Error(`${names[i]}: ${e.message}`);
+      }
+    });
+    if (sets[4].has(7)) sets[4].add(0);
+    return { minute: sets[0], hour: sets[1], dom: sets[2], month: sets[3], dow: sets[4], domR: p[2] !== '*', dowR: p[4] !== '*' };
+  }
+
+  /** Sonraki çalışma zamanı (Date) ya da null. Saat saat ilerler; dakikalar saat içinde hesaplanır. */
+  function nextCronRun(cron, timezone, after) {
+    let spec;
+    try {
+      spec = parseCron(cron);
+    } catch {
+      return null;
+    }
+    let fmt;
+    try {
+      fmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone || 'Europe/Istanbul', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short' });
+    } catch {
+      return null;
+    }
+    const WD = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    const MIN = 60000;
+    const start = Math.floor((after || new Date()).getTime() / MIN) * MIN + MIN;
+    let t = start;
+    for (let i = 0; i < 24 * 400; i++) {
+      const parts = {};
+      for (const x of fmt.formatToParts(new Date(t))) parts[x.type] = x.value;
+      const minute = Number(parts.minute);
+      const hourStart = t - minute * MIN;
+      const hour = Number(parts.hour);
+      const day = Number(parts.day);
+      const dayOk = spec.domR && spec.dowR ? spec.dom.has(day) || spec.dow.has(WD[parts.weekday]) : spec.dom.has(day) && spec.dow.has(WD[parts.weekday]);
+      if (dayOk && spec.month.has(Number(parts.month)) && spec.hour.has(hour)) {
+        for (let m = minute; m < 60; m++) if (spec.minute.has(m)) return new Date(hourStart + m * MIN);
+      }
+      t = hourStart + 60 * MIN;
+    }
+    return null;
+  }
+
   /** "gpt", "gpt_2", "gpt_3"… */
   function uniqueId(base, taken) {
     if (!taken.has(base)) return base;
     for (let i = 2; ; i++) if (!taken.has(`${base}_${i}`)) return `${base}_${i}`;
   }
 
-  root.OtonomNodes = { CATEGORIES, CRED_TYPES, KINDS, NODE_ID_RE, CRED_NAME_RE, kindOf, defaultValues, toParams, fromParams, outputsOf, uniqueId, isVisible };
+  root.OtonomNodes = {
+    CATEGORIES, CRED_TYPES, KINDS, NODE_ID_RE, CRED_NAME_RE, kindOf, defaultValues, toParams, fromParams, outputsOf, uniqueId, isVisible,
+    SCHEDULE_MODES, WEEKDAY_NAMES, cronToForm, formToCron, describeCron, parseCron, nextCronRun,
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

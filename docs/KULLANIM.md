@@ -108,6 +108,27 @@ yazılmış akışlar da editörde otomatik yerleşimle açılır.
 
 Bu servislerin adresleri `.env` içindeki `HTTP_EGRESS_ALLOWLIST` listesinde olmalıdır:
 `api.openai.com,generativelanguage.googleapis.com,api.anthropic.com,graph.facebook.com,smtp.gmail.com`.
+Web Sayfası Oku ve RSS düğümleri de yalnızca bu listedeki sitelere erişir; her yeni site için alan adını ekleyin
+(`*` her genel siteye izin verir ama güvenlik sınırını kaldırır). `.env` değişince: `docker compose up -d orchestrator-worker`.
+
+### Zamanlayıcı (belirli saatlerde kendiliğinden çalışan akışlar)
+
+Editörde tetikleyiciye tıklayıp **Başlatma şekli: Zamanlayıcı** seçin. Sıklık olarak her gün, hafta içi,
+haftada bir, ayda bir, her saat ya da her N dakika seçilebilir; ayrıca 5 alanlı cron yazılabilir
+(`dakika saat ayın-günü ay haftanın-günü`, ör. `0 8 * * 1-5`). Panel bir sonraki çalışma zamanını gösterir.
+
+- Zamanlanmış her çalıştırma, tetikleyicideki JSON'u `$trigger` olarak alır (`trigger.schedule.payload`).
+- Kaydettiğiniz anda zamanlayıcı çalışmaya başlar. **⏸ Durdur** akışı kapatır; kapalı akış zamanında
+  çalışmaz. Kapalı bir akışı düzenleyip kaydetmek onu yeniden açmaz.
+- Zamanlayıcı worker içinde çalışır ve her dakika dilimini tek bir anahtarla (`schedule:<zaman>`) başlatır.
+  Bu yüzden birden çok worker ya da yeniden başlatma aynı dilimi iki kez çalıştıramaz. Kapalı kalınan
+  süredeki eski dilimler en fazla 2 dakika geriye kadar telafi edilir.
+
+### Koşul (Eğer) düğümü
+
+Koşul düğümünün sağında iki çıkış vardır: **Evet** (yeşil) ve **Hayır** (kırmızı). Koşul sağlanırsa Evet'e
+bağlı düğümler çalışır, Hayır'a bağlı olanlar **Atlandı** olur; sağlanmazsa tersi. Atlanan bir düğümden sonra
+gelen ve başka girişi olmayan düğümler de atlanır.
 
 **Bilinen sınır:** düğüm çıktıları kaydedilirken hassas görünen değerler (e-posta adresi, telefon,
 anahtar benzeri metinler) `[REDACTED]` olarak maskelenir ve sonraki düğümler bu maskeli hâli okur.
@@ -134,6 +155,10 @@ powershell -ExecutionPolicy Bypass -File scripts\onay-ver.ps1 -OnayId <id> -Kara
 | `examples/ajan-musteri.json` | Müşteri mesajını sınıflandırır, aciliyet ve yanıt taslağı üretir | — |
 | `examples/ajan-hava.json` | Open-Meteo'dan koordinat + 3 günlük tahmin çeker, öneri yazar | `HTTP_EGRESS_ALLOWLIST` içinde `geocoding-api.open-meteo.com,api.open-meteo.com` |
 | `examples/musteri-yanit-llm.json` | Yerel LLM ile sınıflandırır, yanıt taslağı yazar (görsel editör konumlarıyla) | — |
+| `examples/musteri-yonlendirme.json` | Sınıflandırır; **Koşul** ile aciliyet yüksekse destek ekibine mail, değilse yanıt taslağı | `gmail` kimlik bilgisi (yalnızca Evet dalı) |
+| `examples/web-sayfasi-ozet.json` | Verilen adresteki sayfanın metnini çıkarıp 5 maddede özetler | Sitenin alan adı allowlist'te (ör. `tr.wikipedia.org`) |
+| `examples/gunluk-hava-maili.json` | **Zamanlayıcı**: her sabah 07:30 hava tahmini + yorum maili | `api.open-meteo.com`, `smtp.gmail.com`, `gmail` |
+| `examples/haber-ozeti.json` | **Zamanlayıcı**: hafta içi 09:00 BBC Türkçe RSS özet maili | `feeds.bbci.co.uk`, `smtp.gmail.com`, `gmail` |
 
 `.env` değiştirildikten sonra: `docker compose up -d orchestrator-worker`.
 
@@ -187,6 +212,10 @@ Roller: `admin`, `editor`, `operator`, `approver`, `viewer`.
 | `llm_chat` | worker | `credential` | `provider`: `local` (Ollama), `openai`, `gemini`, `anthropic`. `json: true` yanıtı ayrıştırıp `json` alanına koyar. Claude API `temperature` kabul etmez |
 | `email_send` | worker (SMTP, TLS 465) | `credential` | Gmail uygulama şifresiyle gönderir; 587/25 (STARTTLS) desteklenmez |
 | `whatsapp_send` | worker | `credential` | WhatsApp Cloud API; `message_type`: `text` (son 24 saatte yazan kişiye) ya da `template` |
+| `condition` | worker | — | `value` `operator` `compare` → `{ passed, failed, value }`. Operatörler: `equals`, `not_equals`, `contains`, `not_contains`, `starts_with`, `ends_with`, `gt`, `gte`, `lt`, `lte`, `is_empty`, `is_not_empty`, `is_true`, `is_false`. Sayılar sayı olarak, metinler büyük/küçük harf duyarsız karşılaştırılır. Dallar `run_if: "{{ $nodes.k.data.payload.passed }}"` / `failed` ile kurulur (editör bunu Evet/Hayır çıkışlarıyla kendisi yazar) |
+| `web_page` | worker (egress korumalı) | — | Sayfayı indirir (en çok 5 yönlendirme, her biri allowlist'e tabi), menü/dil listesi/dipnot gibi kısımları atıp `{ title, text, url, length, truncated }` verir. `max_chars` varsayılan 20000 |
+| `rss_read` | worker (egress korumalı) | — | RSS 2.0 / Atom okur → `{ title, count, items: [{ title, link, date, summary }], text }`; `text` LLM'e verilmeye hazır numaralı listedir |
+| `datetime` | worker | — | Şimdiki zaman (`add_days`, `add_hours` ile kaydırılabilir) → `date` (10.12.2026), `time`, `text` (10 Aralık 2026 Perşembe, 08:00), `weekday`, `month_name`, `iso`, `unix`… |
 
 Ortak alanlar: `depends_on` (giriş düğümleri için `"$trigger"`), `run_if`, `retry`, `on_error`
 (`stop` / `continue` / `fallback_node`), `fallback_node_id`, `compensation_node_id`,

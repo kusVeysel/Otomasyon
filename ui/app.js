@@ -8,6 +8,7 @@ const STATUS_TR = {
   COMPENSATING: 'Geri alınıyor', COMPLETED: 'Tamamlandı', FAILED: 'Başarısız', CANCELLED: 'İptal edildi',
   QUEUED: 'Sırada', SKIPPED: 'Atlandı', WAITING_SUBWORKFLOW: 'Alt akış bekliyor',
 };
+const TRIGGER_TR = { manual: 'manuel', webhook: 'webhook', schedule: '⏰ zamanlı', subworkflow: 'alt akış' };
 const REASON_TR = { requested_by_agent: 'Ajan kendisi onay istedi', low_confidence: 'Ajanın güveni eşiğin altında', critical_tool: 'Kritik araç kullanılacak', approval_gate: 'Onay adımı' };
 
 const state = { workflows: [], selected: null, definition: null, execId: null, pollTimer: null, startedAt: null };
@@ -85,8 +86,8 @@ async function loadWorkflows() {
   ul.replaceChildren(
     ...data.items.map((w) =>
       el('li', { class: state.selected === w.id ? 'active' : '', onclick: () => selectWorkflow(w.id) },
-        el('div', {}, w.name, w.enabled ? '' : ' (kapalı)'),
-        el('div', { class: 'sub' }, `${w.trigger} · ${w.node_count} düğüm · v${w.version}`)),
+        el('div', {}, w.name, w.enabled ? '' : el('span', { class: 'warnmsg small' }, ' ⏸ durduruldu')),
+        el('div', { class: 'sub' }, `${TRIGGER_TR[w.trigger] ?? w.trigger} · ${w.node_count} düğüm · v${w.version}`)),
     ),
   );
   if (data.items.length === 0) ul.append(el('li', { class: 'sub' }, 'Henüz akış yok. "+ Yeni akış" ile görsel editörde oluşturun.'));
@@ -131,7 +132,16 @@ async function selectWorkflow(id) {
   $('wfName').textContent = workflow.name;
   $('wfDesc').textContent = workflow.description ?? '';
   const types = workflow.definition.nodes.map((n) => `${n.id} (${n.type})`).join(' → ');
-  $('wfMeta').textContent = `Sürüm ${workflow.version} · tetik: ${workflow.definition.trigger.type} · ${types}`;
+  const trig = workflow.definition.trigger;
+  const N = window.OtonomNodes;
+  const when = trig.type === 'schedule' && trig.schedule
+    ? `⏰ ${N.describeCron(trig.schedule.cron)}${workflow.enabled ? ` (sonraki: ${N.nextCronRun(trig.schedule.cron, trig.schedule.timezone, new Date())?.toLocaleString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) ?? '—'})` : ''}`
+    : `tetik: ${TRIGGER_TR[trig.type] ?? trig.type}`;
+  $('wfMeta').textContent = `Sürüm ${workflow.version} · ${when} · ${types}`;
+  state.enabled = workflow.enabled;
+  $('toggleBtn').textContent = workflow.enabled ? '⏸ Durdur' : '▶ Etkinleştir';
+  $('toggleBtn').className = workflow.enabled ? 'ghost' : 'ok';
+  $('disabledNote').hidden = workflow.enabled;
   $('input').value = guessInput(workflow.definition);
   // Editörde girilen test verisi varsa sağdaki örnek odur.
   const sample = workflow.definition.ui?.sample_input;
@@ -428,6 +438,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     openEditor(null);
   });
   $('openEditorBtn').addEventListener('click', () => openEditor(state.selected));
+  $('toggleBtn').addEventListener('click', async () => {
+    try {
+      await api('POST', `/v1/workflows/${state.selected}/${state.enabled ? 'disable' : 'enable'}`);
+      await selectWorkflow(state.selected);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
   $('credsBtn').addEventListener('click', () => window.OtonomCredentials.open());
   $('newJsonBtn').addEventListener('click', () => { $('newIssues').hidden = true; $('newIssues').className = 'issues'; $('newDlg').showModal(); });
   for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));

@@ -18,7 +18,7 @@ export interface WorkflowRow {
   created_at: Date;
 }
 
-export type TriggerType = 'webhook' | 'manual' | 'subworkflow';
+export type TriggerType = 'webhook' | 'manual' | 'subworkflow' | 'schedule';
 
 export interface ExecutionRow {
   id: string;
@@ -151,6 +151,15 @@ export const workflows = {
       `SELECT * FROM (SELECT DISTINCT ON (id) ${WF_COLS} FROM workflows ORDER BY id, version DESC) latest
        ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
       [limit, offset],
+    );
+    return rows;
+  },
+
+  /** Latest versions of enabled workflows with a schedule trigger. */
+  async listScheduled(q: Queryable): Promise<WorkflowRow[]> {
+    const { rows } = await q.query<WorkflowRow>(
+      `SELECT * FROM (SELECT DISTINCT ON (id) ${WF_COLS} FROM workflows ORDER BY id, version DESC) latest
+       WHERE enabled AND definition->'trigger'->>'type' = 'schedule'`,
     );
     return rows;
   },

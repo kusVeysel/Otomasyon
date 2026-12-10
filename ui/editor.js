@@ -36,11 +36,12 @@
       version: null,
       name: '',
       description: '',
-      trigger: { type: 'manual', id: undefined, payload_schema: undefined, x: 40, y: 200, sample: '{\n  "mesaj": "Merhaba! Siparişim ne zaman gelir?"\n}' },
+      enabled: true,
+      trigger: { type: 'manual', id: undefined, payload_schema: undefined, cron: '0 8 * * *', timezone: 'Europe/Istanbul', x: 40, y: 200, sample:'{\n  "mesaj": "Merhaba! Siparişim ne zaman gelir?"\n}' },
       vars: {},
       agent_description: undefined,
       nodes: new Map(),
-      edges: [], // { from: TRIG | düğüm kimliği, to: düğüm kimliği }
+      edges: [], // { from: TRIG | düğüm kimliği, to: düğüm kimliği, branch?: 'yes' | 'no' (Koşul düğümünden) }
       view: { x: 0, y: 0, z: 1 },
       sel: null, // { type: 'node', id } | { type: 'edge', index } | { type: 'trigger' }
       dirty: false,
@@ -76,7 +77,13 @@
     ed.trigger.type = def.trigger.type;
     ed.trigger.id = def.trigger.id;
     ed.trigger.payload_schema = def.trigger.payload_schema;
-    ed.trigger.sample = ui.sample_input ? JSON.stringify(ui.sample_input, null, 2) : guessSample(def);
+    const sched = def.trigger.schedule;
+    if (sched) {
+      ed.trigger.cron = sched.cron;
+      ed.trigger.timezone = sched.timezone || 'Europe/Istanbul';
+    }
+    const sample = (sched && sched.payload) || ui.sample_input;
+    ed.trigger.sample = sample ? JSON.stringify(sample, null, 2) : guessSample(def);
     ed.nodes = new Map();
     ed.edges = [];
     for (const n of def.nodes) {
@@ -97,6 +104,16 @@
       ed.nodes.set(id, st);
       for (const d of deps || []) ed.edges.push({ from: d, to: id });
     }
+    // Koşul dallarını run_if içinden geri çıkar (compile() ile simetrik).
+    const condIds = new Set(def.nodes.filter((n) => n.type === 'condition').map((n) => n.id));
+    for (const n of ed.nodes.values()) {
+      const condDeps = ed.edges.filter((e) => e.to === n.id && condIds.has(e.from)).map((e) => e.from);
+      if (!condDeps.length || !n.settings.run_if) continue;
+      const split = splitBranches(n.settings.run_if, condDeps);
+      if (!split) continue;
+      for (const e of ed.edges) if (e.to === n.id && split.branches[e.from]) e.branch = split.branches[e.from];
+      n.settings.run_if = split.user;
+    }
     const placed = ui.nodes && [...ed.nodes.keys()].every((id) => ui.nodes[id]);
     if (placed) {
       for (const [id, p] of Object.entries(ui.nodes)) if (ed.nodes.has(id)) Object.assign(ed.nodes.get(id), { x: p.x, y: p.y });
@@ -104,6 +121,27 @@
     } else {
       autoLayout();
     }
+  }
+
+  const BRANCH_REF_RE = /^\$nodes(?:\.([A-Za-z_][A-Za-z0-9_]*)|\["([^"]+)"\])\.data\.payload\.(passed|failed)\s*(?:&&\s*|$)/;
+
+  /** "{{ $nodes.k.data.payload.passed && (kullanıcı) }}" → { branches: { k: 'yes' }, user: '{{ kullanıcı }}' } */
+  function splitBranches(runIf, condDeps) {
+    const m = /^\s*\{\{([\s\S]*)\}\}\s*$/.exec(runIf);
+    if (!m) return null;
+    let rest = m[1].trim();
+    const branches = {};
+    let mm;
+    while ((mm = BRANCH_REF_RE.exec(rest))) {
+      const id = mm[1] || mm[2];
+      if (!condDeps.includes(id) || branches[id]) break;
+      branches[id] = mm[3] === 'passed' ? 'yes' : 'no';
+      rest = rest.slice(mm[0].length).trim();
+    }
+    if (!Object.keys(branches).length) return null;
+    if (rest === '') return { branches, user: '' };
+    const p = /^\(([\s\S]*)\)$/.exec(rest);
+    return p ? { branches, user: `{{ ${p[1].trim()} }}` } : null;
   }
 
   /** Konum bilgisi olmayan tanımlar için soldan sağa katmanlı yerleşim. */
@@ -170,7 +208,17 @@
       for (const e of fe) errors.push({ nodeId: id, key: e.key, message: e.message });
       const out = { ...n.extra, id, type: N.KINDS[n.kind].type, depends_on: ed.edges.filter((e) => e.to === id).map((e) => e.from), params };
       const s = n.settings;
-      if (s.run_if.trim()) out.run_if = s.run_if.trim();
+      const branchConds = ed.edges
+        .filter((e) => e.to === id && e.branch && ed.nodes.has(e.from))
+        .map((e) => `${nodeRef(e.from)}.data.payload.${e.branch === 'yes' ? 'passed' : 'failed'}`);
+      let runIf = s.run_if.trim();
+      if (branchConds.length) {
+        const m = /^\{\{([\s\S]*)\}\}$/.exec(runIf);
+        if (runIf && (!m || m[1].includes('}}') || m[1].includes('{{'))) {
+          errors.push({ nodeId: id, key: 'run_if', message: 'Koşul dalına bağlı düğümde ek koşul tek bir {{ … }} ifadesi olmalı.' });
+        } else runIf = m ? `{{ ${branchConds.join(' && ')} && (${m[1].trim()}) }}` : `{{ ${branchConds.join(' && ')} }}`;
+      }
+      if (runIf) out.run_if = runIf;
       out.on_error = s.on_error;
       if (s.on_error !== 'fallback_node') delete out.fallback_node_id;
       if (String(s.max_attempts).trim() !== '') {
@@ -204,6 +252,14 @@
     const positions = {};
     for (const n of ed.nodes.values()) positions[n.id] = { x: Math.round(n.x), y: Math.round(n.y) };
     const trigger = { type: ed.trigger.type };
+    if (ed.trigger.type === 'schedule') {
+      try {
+        N.parseCron(ed.trigger.cron);
+      } catch (e) {
+        errors.push({ nodeId: TRIG, key: 'cron', message: `Zamanlama geçersiz: ${e.message}` });
+      }
+      trigger.schedule = { cron: ed.trigger.cron.trim(), timezone: ed.trigger.timezone || 'Europe/Istanbul', ...(sample && Object.keys(sample).length ? { payload: sample } : {}) };
+    }
     if (ed.trigger.id) trigger.id = ed.trigger.id;
     if (ed.trigger.payload_schema) trigger.payload_schema = ed.trigger.payload_schema;
     const def = {
@@ -231,11 +287,22 @@
     }
   }
 
+  const isBranching = (id) => id !== TRIG && ed.nodes.has(id) && Boolean(N.KINDS[ed.nodes.get(id).kind].branches);
+
+  /** Koşul düğümünden yeni bağlantı: önce boş olan dal (Evet, sonra Hayır). */
+  function freeBranch(from) {
+    if (!isBranching(from)) return undefined;
+    return ed.edges.some((e) => e.from === from && e.branch === 'yes') && !ed.edges.some((e) => e.from === from && e.branch === 'no') ? 'no' : 'yes';
+  }
+
   function addNode(kind, x, y, from) {
     const taken = new Set(ed.nodes.keys());
     const id = N.uniqueId(N.KINDS[kind].idBase, taken);
     ed.nodes.set(id, newNodeState(id, kind, x, y));
-    if (from && exists(from)) ed.edges.push({ from, to: id });
+    if (from && exists(from)) {
+      const branch = freeBranch(from);
+      ed.edges.push(branch ? { from, to: id, branch } : { from, to: id });
+    }
     else if (ed.nodes.size === 1) ed.edges.push({ from: TRIG, to: id }); // ilk düğüm tetikleyiciye bağlanır
     markDirty();
     select({ type: 'node', id });
@@ -253,7 +320,7 @@
     }
     const p = posOf(from);
     const x = p.x + 290;
-    let y = p.y;
+    let y = p.y + (freeBranch(from) === 'no' ? 110 : 0);
     while ([...ed.nodes.values()].some((n) => Math.abs(n.x - x) < NODE_W && Math.abs(n.y - y) < NODE_H + 20)) y += 110;
     addNode(kind, x, y, from);
     ensureVisible(x, y);
@@ -272,11 +339,20 @@
     return false;
   }
 
-  function connect(from, to) {
+  function connect(from, to, branch) {
     if (from === to) return flash('Bir düğüm kendisine bağlanamaz.');
-    if (ed.edges.some((e) => e.from === from && e.to === to)) return;
+    const existing = ed.edges.find((e) => e.from === from && e.to === to);
+    if (existing) {
+      if (branch && existing.branch !== branch) {
+        // Aynı düğümü diğer dala taşımak: Evet ↔ Hayır
+        existing.branch = branch;
+        markDirty();
+        renderEdges();
+      }
+      return;
+    }
     if (reaches(to, from)) return flash('Bu bağlantı bir döngü oluşturur.');
-    ed.edges.push({ from, to });
+    ed.edges.push(branch ? { from, to, branch } : { from, to });
     markDirty();
     renderEdges();
   }
@@ -406,9 +482,10 @@
     return n;
   }
 
-  function portPos(id, side) {
+  function portPos(id, side, branch) {
     const p = posOf(id);
-    return { x: p.x + (side === 'out' ? NODE_W : 0), y: p.y + NODE_H / 2 };
+    const frac = side === 'out' && branch && isBranching(id) ? (branch === 'yes' ? 0.3 : 0.7) : 0.5;
+    return { x: p.x + (side === 'out' ? NODE_W : 0), y: p.y + NODE_H * frac };
   }
 
   function curve(a, b) {
@@ -429,10 +506,11 @@
     let title;
     let sub;
     if (isTrig) {
-      icon = ed.trigger.type === 'webhook' ? '⇢' : '▶';
-      color = '#64748b';
-      title = ed.trigger.type === 'webhook' ? 'Webhook' : 'Manuel başlatma';
-      sub = 'Tetikleyici';
+      const t = ed.trigger.type;
+      icon = t === 'webhook' ? '⇢' : t === 'schedule' ? '⏰' : '▶';
+      color = t === 'schedule' ? '#0d9488' : '#64748b';
+      title = t === 'webhook' ? 'Webhook' : t === 'schedule' ? 'Zamanlayıcı' : 'Manuel başlatma';
+      sub = t === 'schedule' ? `${N.describeCron(ed.trigger.cron)}${ed.enabled ? '' : ' · durduruldu'}` : 'Tetikleyici';
     } else {
       const n = ed.nodes.get(id);
       const k = N.KINDS[n.kind];
@@ -453,7 +531,14 @@
       isTrig ? null : H.el('div', { class: 'ed-port in', title: 'Giriş' }),
       iconEl,
       H.el('div', { class: 'ed-node-text' }, H.el('div', { class: 'ed-node-title' }, title), H.el('div', { class: 'ed-node-sub' }, sub)),
-      H.el('div', { class: 'ed-port out', title: 'Bağlamak için sürükleyip başka bir düğüme bırakın' }),
+      ...(isBranching(id)
+        ? [
+            H.el('div', { class: 'ed-port out yes', 'data-branch': 'yes', title: 'Evet: koşul sağlanınca çalışacak düğüme sürükleyin' }),
+            H.el('div', { class: 'ed-port-label yes' }, 'Evet'),
+            H.el('div', { class: 'ed-port out no', 'data-branch': 'no', title: 'Hayır: koşul sağlanmayınca çalışacak düğüme sürükleyin' }),
+            H.el('div', { class: 'ed-port-label no' }, 'Hayır'),
+          ]
+        : [H.el('div', { class: 'ed-port out', title: 'Bağlamak için sürükleyip başka bir düğüme bırakın' })]),
       st ? H.el('div', { class: `ed-badge st-${st}`, title: STATUS_TR[st] || st }, BADGE[st] || '•') : null,
     );
     const p = posOf(id);
@@ -478,13 +563,13 @@
     const els = [];
     ed.edges.forEach((e, i) => {
       if (!exists(e.from) || !exists(e.to)) return;
-      const d = curve(portPos(e.from, 'out'), portPos(e.to, 'in'));
+      const d = curve(portPos(e.from, 'out', e.branch), portPos(e.to, 'in'));
       const sel = ed.sel && ed.sel.type === 'edge' && ed.sel.index === i;
       const flowed = runStatus(e.from) === 'COMPLETED' && runStatus(e.to) && runStatus(e.to) !== 'SKIPPED';
-      els.push(svgEl('path', { d, class: `ed-edge${sel ? ' sel' : ''}${flowed ? ' flow' : ''}` }));
+      els.push(svgEl('path', { d, class: `ed-edge${e.branch ? ` br-${e.branch}` : ''}${sel ? ' sel' : ''}${flowed ? ' flow' : ''}` }));
       els.push(svgEl('path', { d, class: 'ed-edge-hit', 'data-edge': i }));
     });
-    if (gesture && gesture.kind === 'link' && gesture.to) els.push(svgEl('path', { d: curve(portPos(gesture.from, 'out'), gesture.to), class: 'ed-edge temp' }));
+    if (gesture && gesture.kind === 'link' && gesture.to) els.push(svgEl('path', { d: curve(portPos(gesture.from, 'out', gesture.branch), gesture.to), class: 'ed-edge temp' }));
     // SVG büyük bir alan kaplar ve dünyayı ortasına taşır: taşan çizimlerin tıklanabilirliğine güvenmeyiz.
     const g = svgEl('g', { transform: `translate(${SVG_OFF} ${SVG_OFF})` });
     g.append(...els);
@@ -493,7 +578,7 @@
     const del = $('edEdgeDel');
     const e = ed.sel && ed.sel.type === 'edge' ? ed.edges[ed.sel.index] : null;
     if (e && exists(e.from) && exists(e.to)) {
-      const a = portPos(e.from, 'out');
+      const a = portPos(e.from, 'out', e.branch);
       const b = portPos(e.to, 'in');
       del.style.left = `${(a.x + b.x) / 2}px`;
       del.style.top = `${(a.y + b.y) / 2}px`;
@@ -796,7 +881,10 @@
   }
 
   function triggerProps() {
-    const type = H.el('select', {}, H.el('option', { value: 'manual' }, 'Manuel — ▶ Çalıştır düğmesiyle'), H.el('option', { value: 'webhook' }, 'Webhook — dış sistemler HTTP POST ile başlatır'));
+    const type = H.el('select', {},
+      H.el('option', { value: 'manual' }, 'Manuel — ▶ Çalıştır düğmesiyle'),
+      H.el('option', { value: 'schedule' }, 'Zamanlayıcı — belirli saatlerde kendiliğinden'),
+      H.el('option', { value: 'webhook' }, 'Webhook — dış sistemler HTTP POST ile başlatır'));
     type.value = ed.trigger.type;
     type.addEventListener('change', () => {
       ed.trigger.type = type.value;
@@ -826,16 +914,105 @@
             },
           }, 'Webhook adresi ve anahtar oluştur') : null)
       : null;
+    const isSched = ed.trigger.type === 'schedule';
     return [
-      H.el('div', { class: 'ed-props-head' }, H.el('div', { class: 'ed-icon' }, '▶'), H.el('div', {}, H.el('h3', {}, 'Tetikleyici'), H.el('div', { class: 'muted small' }, 'Akış buradan başlar.'))),
+      H.el('div', { class: 'ed-props-head' }, H.el('div', { class: 'ed-icon' }, isSched ? '⏰' : '▶'), H.el('div', {}, H.el('h3', {}, 'Tetikleyici'), H.el('div', { class: 'muted small' }, 'Akış buradan başlar.'))),
       H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Başlatma şekli'), type),
+      isSched ? scheduleSection() : null,
       H.el('div', { class: 'ed-field' },
-        H.el('label', { class: 'ed-label' }, 'Test verisi (JSON)'),
+        H.el('label', { class: 'ed-label' }, isSched ? 'Her çalıştırmada verilecek veri (JSON)' : 'Test verisi (JSON)'),
         sample,
-        H.el('div', { class: 'ed-help' }, '▶ Çalıştır bu veriyle başlatır. Düğümler bu alanları {{ $trigger.alan }} olarak okur.'),
+        H.el('div', { class: 'ed-help' }, isSched
+          ? 'Zamanlanmış her çalıştırma ve ▶ Çalıştır bu veriyle başlar. Düğümler alanları {{ $trigger.alan }} olarak okur.'
+          : '▶ Çalıştır bu veriyle başlatır. Düğümler bu alanları {{ $trigger.alan }} olarak okur.'),
         fieldIssue(TRIG, 'sample')),
       webhook,
     ];
+  }
+
+  function fmtWhen(d) {
+    return d ? d.toLocaleString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'hesaplanamadı';
+  }
+
+  /** Zamanlayıcı ayarları: sıklık + saat/gün, ya da özel cron. */
+  function scheduleSection() {
+    const f = N.cronToForm(ed.trigger.cron);
+    const update = (patch, rerender = true) => {
+      const next = { ...N.cronToForm(ed.trigger.cron), ...patch };
+      ed.trigger.cron = N.formToCron(next);
+      markDirty();
+      renderNodes();
+      if (rerender) renderProps();
+    };
+    const mode = H.el('select', {}, ...N.SCHEDULE_MODES.map((m) => H.el('option', { value: m.value }, m.label)));
+    mode.value = f.mode;
+    mode.addEventListener('change', () => {
+      // Özel moda geçerken mevcut ifade korunur; diğerlerinde varsayılanlar kullanılır.
+      if (mode.value === 'custom') update({ mode: 'custom', cron: ed.trigger.cron });
+      else update({ mode: mode.value });
+    });
+    const rows = [H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Ne sıklıkla?'), mode)];
+    const timeInput = () => {
+      const t = H.el('input', { type: 'time', step: 60 });
+      t.value = f.time;
+      t.addEventListener('change', () => t.value && update({ time: t.value }, false));
+      t.addEventListener('blur', () => renderProps());
+      return H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Saat'), t);
+    };
+    if (f.mode === 'weekly') {
+      const wd = H.el('select', {}, ...N.WEEKDAY_NAMES.map((n, i) => H.el('option', { value: String(i) }, n)));
+      wd.value = String(f.weekday);
+      wd.addEventListener('change', () => update({ weekday: Number(wd.value) }));
+      rows.push(H.el('div', { class: 'ed-grid2' }, H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Gün'), wd), timeInput()));
+    } else if (f.mode === 'monthly') {
+      const md = H.el('select', {}, ...Array.from({ length: 28 }, (_, i) => H.el('option', { value: String(i + 1) }, `${i + 1}.`)));
+      md.value = String(Math.min(f.monthday, 28));
+      md.addEventListener('change', () => update({ monthday: Number(md.value) }));
+      rows.push(H.el('div', { class: 'ed-grid2' }, H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Ayın günü'), md), timeInput()));
+    } else if (f.mode === 'hourly') {
+      const mi = H.el('select', {}, ...[0, 5, 10, 15, 20, 30, 45].map((m) => H.el('option', { value: String(m) }, `:${String(m).padStart(2, '0')}`)));
+      mi.value = String(f.minute);
+      mi.addEventListener('change', () => update({ minute: Number(mi.value) }));
+      rows.push(H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Saatin kaçıncı dakikası'), mi));
+    } else if (f.mode === 'minutes') {
+      const ev = H.el('select', {}, ...[5, 10, 15, 20, 30].map((m) => H.el('option', { value: String(m) }, `${m} dakikada bir`)));
+      ev.value = String([5, 10, 15, 20, 30].includes(f.every) ? f.every : 15);
+      ev.addEventListener('change', () => update({ every: Number(ev.value) }));
+      rows.push(H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Aralık'), ev));
+    } else if (f.mode === 'custom') {
+      const c = textControl('text', ed.trigger.cron, { placeholder: '0 8 * * 1-5' }, (v) => {
+        ed.trigger.cron = v;
+        markDirty();
+        renderNodes();
+      });
+      c.classList.add('mono');
+      c.addEventListener('change', () => renderProps());
+      rows.push(H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Cron ifadesi'), c,
+        H.el('div', { class: 'ed-help' }, 'dakika saat ayın-günü ay haftanın-günü. Örn: "0 8 * * 1-5" = hafta içi 08:00, "*/30 9-18 * * *" = 09–18 arası yarım saatte bir.')));
+    } else {
+      rows.push(timeInput());
+    }
+    const tz = textControl('text', ed.trigger.timezone, { placeholder: 'Europe/Istanbul' }, (v) => {
+      ed.trigger.timezone = v.trim();
+      markDirty();
+    });
+    tz.addEventListener('change', () => renderProps());
+    rows.push(H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Saat dilimi'), tz));
+    let next = null;
+    let err = null;
+    try {
+      N.parseCron(ed.trigger.cron);
+      next = N.nextCronRun(ed.trigger.cron, ed.trigger.timezone, new Date());
+    } catch (e) {
+      err = e.message;
+    }
+    rows.push(H.el('div', { class: 'ed-sched-info' },
+      err ? H.el('div', { class: 'ed-field-err' }, `Zamanlama geçersiz: ${err}`) : H.el('div', {}, H.el('b', {}, N.describeCron(ed.trigger.cron)), ' · sonraki: ', fmtWhen(next)),
+      H.el('div', { class: ed.enabled ? 'okmsg small' : 'warnmsg small' }, !ed.wfId
+        ? 'Kaydettiğiniz anda zamanlayıcı çalışmaya başlar. Durdurmak için üstteki ⏸ düğmesini kullanın.'
+        : ed.enabled ? 'Zamanlayıcı açık.' : 'Akış durduruldu: zamanında çalışmaz. Üstteki ▶ Etkinleştir ile açın.'),
+      fieldIssue(TRIG, 'cron')));
+    return section('Zamanlama', ...rows);
   }
 
   function nodeProps(n) {
@@ -899,6 +1076,21 @@
     return [
       H.el('h3', {}, 'Bağlantı'),
       H.el('p', {}, `${name(e.from)} → ${name(e.to)}`),
+      e.branch
+        ? H.el('div', { class: 'ed-field' },
+            H.el('label', { class: 'ed-label' }, 'Hangi dal?'),
+            (() => {
+              const sel = H.el('select', {}, H.el('option', { value: 'yes' }, 'Evet — koşul sağlanınca'), H.el('option', { value: 'no' }, 'Hayır — koşul sağlanmayınca'));
+              sel.value = e.branch;
+              sel.addEventListener('change', () => {
+                e.branch = sel.value;
+                markDirty();
+                renderEdges();
+              });
+              return sel;
+            })(),
+            H.el('div', { class: 'ed-help' }, 'Diğer daldaki düğümler bu çalıştırmada atlanır (Atlandı).'))
+        : null,
       H.el('p', { class: 'muted small' }, 'Sağdaki düğüm, soldaki bittikten sonra çalışır ve onun verisini kullanabilir.'),
       H.el('button', { class: 'ghost danger', onclick: deleteSelection }, 'Bağlantıyı sil'),
     ];
@@ -926,8 +1118,9 @@
     if (t.closest('.ed-zoom, .ed-edge-del, .ed-issues, .ed-flash')) return;
     const canvas = $('edCanvas');
     const nodeEl = t.closest('.ed-node');
-    if (t.closest('.ed-port.out') && nodeEl) {
-      gesture = { kind: 'link', from: nodeEl.dataset.id, to: toWorld(e.clientX, e.clientY) };
+    const port = t.closest('.ed-port.out');
+    if (port && nodeEl) {
+      gesture = { kind: 'link', from: nodeEl.dataset.id, branch: port.dataset.branch, to: toWorld(e.clientX, e.clientY) };
       renderEdges();
     } else if (nodeEl) {
       const id = nodeEl.dataset.id;
@@ -982,7 +1175,7 @@
     if (g.kind === 'link') {
       const under = document.elementFromPoint(e.clientX, e.clientY);
       const target = under && under.closest('.ed-node');
-      if (target && target.dataset.id !== TRIG) connect(g.from, target.dataset.id);
+      if (target && target.dataset.id !== TRIG) connect(g.from, target.dataset.id, g.branch);
       renderNodes();
       renderEdges();
     } else if (g.kind === 'move' && g.moved) {
@@ -1069,7 +1262,14 @@
       ed.wfId = r.workflow.id;
       ed.version = r.workflow.version;
       ed.dirty = false;
-      setStatus(`Kaydedildi · sürüm ${ed.version}`, 'okmsg');
+      ed.enabled = r.workflow.enabled !== false;
+      updateToggle();
+      const sched = ed.trigger.type === 'schedule'
+        ? (ed.enabled ? ` · ⏰ sonraki: ${fmtWhen(N.nextCronRun(ed.trigger.cron, ed.trigger.timezone, new Date()))}` : ' · ⏸ durduruldu')
+        : '';
+      setStatus(`Kaydedildi · sürüm ${ed.version}${sched}`, 'okmsg');
+      renderNodes();
+      if (ed.sel && ed.sel.type === 'trigger') renderProps();
       if (r.webhook) showWebhook(r.webhook);
       if (H.onSaved) H.onSaved(ed.wfId);
       return r.workflow;
@@ -1221,7 +1421,9 @@
       load(workflow.definition);
       ed.wfId = workflow.id;
       ed.version = workflow.version;
+      ed.enabled = workflow.enabled !== false;
     }
+    updateToggle();
     $('edName').value = ed.name;
     $('edSearch').value = '';
     renderPalette();
@@ -1235,6 +1437,33 @@
     });
     setStatus(id ? `Sürüm ${ed.version}` : 'Yeni akış · henüz kaydedilmedi', 'muted');
     setRunStatus();
+  }
+
+  function updateToggle() {
+    const b = $('edToggle');
+    b.hidden = !ed || !ed.wfId;
+    if (!ed) return;
+    b.textContent = ed.enabled ? '⏸ Durdur' : '▶ Etkinleştir';
+    b.title = ed.enabled
+      ? 'Akışı durdurur: zamanlayıcı ve webhook onu başlatmaz, ▶ Çalıştır da çalışmaz.'
+      : 'Akışı yeniden açar (zamanlayıcı varsa zamanında çalışmaya başlar).';
+    b.className = ed.enabled ? 'ghost' : 'ok';
+  }
+
+  async function toggleEnabled() {
+    if (!ed || !ed.wfId) return;
+    const action = ed.enabled ? 'disable' : 'enable';
+    try {
+      const r = await H.api('POST', `/v1/workflows/${ed.wfId}/${action}`);
+      ed.enabled = r.enabled;
+      updateToggle();
+      renderNodes();
+      renderProps();
+      setStatus(ed.enabled ? 'Akış etkin' : 'Akış durduruldu', ed.enabled ? 'okmsg' : 'warnmsg');
+      if (H.onSaved) H.onSaved(ed.wfId);
+    } catch (err) {
+      setStatus(err.message, 'errmsg');
+    }
   }
 
   function isDirty() {
@@ -1290,6 +1519,7 @@
     $('edSave').addEventListener('click', save);
     $('edRun').addEventListener('click', run);
     $('edJson').addEventListener('click', openJson);
+    $('edToggle').addEventListener('click', toggleEnabled);
     $('edCreds').addEventListener('click', () => window.OtonomCredentials.open(null, () => { if (ed) renderProps(); }));
     $('edZoomIn').addEventListener('click', () => { const r = canvas.getBoundingClientRect(); zoomAt(1.2, r.left + r.width / 2, r.top + r.height / 2); });
     $('edZoomOut').addEventListener('click', () => { const r = canvas.getBoundingClientRect(); zoomAt(1 / 1.2, r.left + r.width / 2, r.top + r.height / 2); });

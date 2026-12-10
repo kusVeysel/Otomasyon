@@ -15,6 +15,7 @@ import { httpStatusError, safeHttpRequest } from './http-client.js';
 import { emailSend, llmChat, whatsappSend } from './integrations.js';
 import { AgentParamsSchema, CodeParamsSchema, HttpRequestRuntimeSchema, HumanApprovalParamsSchema, NODE_TYPE_SPECS, TransformParamsSchema } from './node-types.js';
 import { createToolPort } from './tools.js';
+import { condition, dateTime, rssRead, webPage } from './utility-nodes.js';
 import type { NodeType } from './workflow-schema.js';
 
 // ---- transform: pure data mapping, evaluated in-process by the safe expression engine -----------
@@ -210,6 +211,10 @@ export const EXECUTORS: Readonly<Record<NodeType, NodeExecutor>> = {
   llm_chat: llmChat,
   email_send: emailSend,
   whatsapp_send: whatsappSend,
+  condition,
+  web_page: webPage,
+  rss_read: rssRead,
+  datetime: dateTime,
 };
 
 export const DEFAULT_TIMEOUTS_MS: Readonly<Record<NodeType, number>> = {
@@ -222,6 +227,10 @@ export const DEFAULT_TIMEOUTS_MS: Readonly<Record<NodeType, number>> = {
   llm_chat: 180_000,
   email_send: 120_000,
   whatsapp_send: 30_000,
+  condition: 5_000,
+  web_page: 30_000,
+  rss_read: 30_000,
+  datetime: 5_000,
 };
 
 /** Runs an executor, converting any thrown error into an error result with a best-effort input. */

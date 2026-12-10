@@ -1,0 +1,65 @@
+{
+  "name": "Günlük hava durumu maili",
+  "description": "Her sabah 07:30'da Open-Meteo'dan günün tahminini alır, yerel modelle kısa bir yorum yazar ve Gmail ile gönderir.",
+  "trigger": {
+    "type": "schedule",
+    "schedule": {
+      "cron": "30 7 * * *",
+      "timezone": "Europe/Istanbul",
+      "payload": { "alicilar": ["ornek@gmail.com"], "sehir": "İzmir", "enlem": 38.42, "boylam": 27.14 }
+    }
+  },
+  "nodes": [
+    {
+      "id": "tarih",
+      "type": "datetime",
+      "depends_on": ["$trigger"],
+      "params": { "timezone": "Europe/Istanbul" }
+    },
+    {
+      "id": "hava",
+      "type": "http_request",
+      "depends_on": ["$trigger"],
+      "params": {
+        "method": "GET",
+        "url": "https://api.open-meteo.com/v1/forecast",
+        "query": {
+          "latitude": "{{ $trigger.enlem }}",
+          "longitude": "{{ $trigger.boylam }}",
+          "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,weather_code",
+          "timezone": "Europe/Istanbul",
+          "forecast_days": 1
+        },
+        "response_type": "json"
+      }
+    },
+    {
+      "id": "yorum",
+      "type": "llm_chat",
+      "depends_on": ["tarih", "hava"],
+      "params": {
+        "provider": "local",
+        "system": "Hava durumu sunucususun. Kısa, samimi ve Türkçe yaz. Sayıları değiştirme.",
+        "prompt": "Bugün {{ $nodes.tarih.data.payload.text }}. {{ $trigger.sehir }} için günlük tahmin (JSON):\n{{ $nodes.hava.data.payload.body.daily }}\n\nweather_code: 0 açık, 1-3 parçalı bulutlu, 45-48 sis, 51-67 yağmur/çisenti, 71-77 kar, 80-82 sağanak, 95+ fırtına.\n\n3-4 cümlelik bir sabah özeti yaz: en düşük/en yüksek sıcaklık, yağış ihtimali, rüzgâr ve ne giyilmeli/şemsiye gerekir mi.",
+        "temperature": 0.3
+      }
+    },
+    {
+      "id": "mail",
+      "type": "email_send",
+      "depends_on": ["yorum"],
+      "params": {
+        "credential": "{{ $secrets.gmail }}",
+        "to": "{{ $trigger.alicilar }}",
+        "subject": "{{ $trigger.sehir }} hava durumu — {{ $nodes.tarih.data.payload.date }}",
+        "text": "{{ $nodes.yorum.data.payload.text }}\n\n— OtonomSistem (her sabah 07:30)",
+        "from_name": "OtonomSistem Hava"
+      },
+      "retry": { "max_attempts": 1 }
+    }
+  ],
+  "ui": {
+    "trigger": { "x": 40, "y": 160 },
+    "nodes": { "tarih": { "x": 330, "y": 80 }, "hava": { "x": 330, "y": 240 }, "yorum": { "x": 620, "y": 160 }, "mail": { "x": 910, "y": 160 } }
+  }
+}

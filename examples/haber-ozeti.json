@@ -1,0 +1,48 @@
+{
+  "name": "Hafta içi haber özeti",
+  "description": "Hafta içi her gün 09:00'da BBC Türkçe RSS akışındaki son haberleri okur, yerel modelle maddeler hâlinde özetler ve mail atar.",
+  "trigger": {
+    "type": "schedule",
+    "schedule": {
+      "cron": "0 9 * * 1-5",
+      "timezone": "Europe/Istanbul",
+      "payload": { "alicilar": ["ornek@gmail.com"] }
+    }
+  },
+  "nodes": [
+    {
+      "id": "haberler",
+      "type": "rss_read",
+      "depends_on": ["$trigger"],
+      "params": { "url": "https://feeds.bbci.co.uk/turkce/rss.xml", "limit": 8 }
+    },
+    {
+      "id": "ozet",
+      "type": "llm_chat",
+      "depends_on": ["haberler"],
+      "params": {
+        "provider": "local",
+        "system": "Tarafsız bir haber editörüsün. Yalnızca verilen haberlere dayan; yorum ve uydurma bilgi ekleme. Türkçe yaz.",
+        "prompt": "Bugünün haberleri:\n{{ $nodes.haberler.data.payload.text }}\n\nBunları en önemli 5 madde hâlinde, her biri tek cümle olacak şekilde özetle.",
+        "temperature": 0.2
+      }
+    },
+    {
+      "id": "mail",
+      "type": "email_send",
+      "depends_on": ["ozet", "haberler"],
+      "params": {
+        "credential": "{{ $secrets.gmail }}",
+        "to": "{{ $trigger.alicilar }}",
+        "subject": "Günün haber özeti ({{ $nodes.haberler.data.payload.count }} haber)",
+        "text": "{{ $nodes.ozet.data.payload.text }}\n\n---\nKaynak haberler:\n{{ $nodes.haberler.data.payload.text }}",
+        "from_name": "OtonomSistem Haber"
+      },
+      "retry": { "max_attempts": 1 }
+    }
+  ],
+  "ui": {
+    "trigger": { "x": 40, "y": 160 },
+    "nodes": { "haberler": { "x": 330, "y": 160 }, "ozet": { "x": 620, "y": 160 }, "mail": { "x": 910, "y": 160 } }
+  }
+}

@@ -168,7 +168,14 @@ export function registerRoutes(app: FastifyInstance, h: RouteHelpers): void {
     const row = await withTransaction(deps.pool, async (client) => {
       const version = await workflows.nextVersion(client, id);
       if (version === 1) throw new EngineError('VALIDATION_FAILED', 'Workflow not found', { details: { status: 404 } });
-      return workflows.insert(client, { id, version, name: definition.name, description: definition.description ?? null, definition, created_by: actor });
+      const previous = await workflows.latest(client, id);
+      const inserted = await workflows.insert(client, { id, version, name: definition.name, description: definition.description ?? null, definition, created_by: actor });
+      // A paused workflow stays paused when edited (otherwise saving would silently restart its schedule).
+      if (previous && !previous.enabled) {
+        await workflows.setEnabled(client, id, false);
+        return { ...inserted, enabled: false };
+      }
+      return inserted;
     });
     let webhook = null;
     if (definition.trigger.type === 'webhook' && !(await deps.credentialStore.findByName(webhookSecretName(id)))) webhook = await issueWebhookSecret(h, id, actor);

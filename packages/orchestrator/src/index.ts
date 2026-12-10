@@ -14,3 +14,6 @@ export * from './smtp-client.js';
 export * from './tools.js';
 export * from './engine.js';
 export * from './notifier.js';
+export * from './schedule.js';
+export * from './utility-nodes.js';
+export * from './scheduler.js';

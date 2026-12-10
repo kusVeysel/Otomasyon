@@ -140,6 +140,19 @@ dialog.wide { width: min(980px, 94vw); }
 .ed-port.in { left: -8px; cursor: default; }
 .ed-port.out { right: -8px; cursor: crosshair; }
 .ed-port.out:hover { background: var(--accent); border-color: var(--accent); transform: scale(1.3); }
+.ed-port.out.yes { top: 30%; border-color: var(--ok); }
+.ed-port.out.no { top: 70%; border-color: var(--err); }
+.ed-port.out.yes:hover { background: var(--ok); border-color: var(--ok); }
+.ed-port.out.no:hover { background: var(--err); border-color: var(--err); }
+.ed-port-label { position: absolute; right: 12px; font-size: 10px; font-weight: 700; pointer-events: none; transform: translateY(-50%); }
+.ed-port-label.yes { top: 30%; color: var(--ok); }
+.ed-port-label.no { top: 70%; color: var(--err); }
+.ed-edge.br-yes { stroke: #3d8a52; }
+.ed-edge.br-no { stroke: #a8454a; }
+.ed-edge.flow.br-yes, .ed-edge.flow.br-no { stroke: var(--ok); stroke-width: 3; }
+.ed-edge.sel.br-yes, .ed-edge.sel.br-no { stroke: var(--accent); }
+.ed-sched-info { background: #10201e; border: 1px solid #1f4a44; border-radius: 6px; padding: 8px 10px; margin-top: 8px; font-size: 12.5px; }
+input[type=time] { background: #0b0d11; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; color-scheme: dark; }
 .ed-badge { position: absolute; top: -9px; right: 12px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; font-size: 12px; font-weight: 700; display: grid; place-items: center; background: var(--panel2); border: 1.5px solid currentColor; }
 .ed-badge.st-COMPLETED { color: var(--ok); } .ed-badge.st-FAILED, .ed-badge.st-CANCELLED { color: var(--err); }
 .ed-badge.st-WAITING_APPROVAL, .ed-badge.st-RETRYING { color: var(--warn); }

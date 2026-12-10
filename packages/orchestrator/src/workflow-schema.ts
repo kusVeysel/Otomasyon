@@ -1,7 +1,21 @@
 import { z } from 'zod';
+import { assertTimeZone, parseCron } from './schedule.js';
 import { TypeDescriptorSchema } from './types.js';
 
-export const NODE_TYPES = ['transform', 'code', 'http_request', 'human_approval', 'autonomous_agent', 'llm_chat', 'email_send', 'whatsapp_send'] as const;
+export const NODE_TYPES = [
+  'transform',
+  'code',
+  'http_request',
+  'human_approval',
+  'autonomous_agent',
+  'llm_chat',
+  'email_send',
+  'whatsapp_send',
+  'condition',
+  'web_page',
+  'rss_read',
+  'datetime',
+] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
 export const TRIGGER_REF = '$trigger';
@@ -52,14 +66,42 @@ export const NodeDefinitionSchema = z
 
 export type NodeDefinition = z.infer<typeof NodeDefinitionSchema>;
 
+export const ScheduleSchema = z
+  .object({
+    /** 5-field cron: minute hour day-of-month month day-of-week (e.g. "0 8 * * 1-5"). */
+    cron: z.string().min(9).max(120),
+    timezone: z.string().min(1).max(64).default('Europe/Istanbul'),
+    /** Payload every scheduled run receives as $trigger. */
+    payload: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict()
+  .superRefine((s, ctx) => {
+    const checks: [string, () => unknown][] = [
+      ['cron', () => parseCron(s.cron)],
+      ['timezone', () => assertTimeZone(s.timezone)],
+    ];
+    for (const [path, check] of checks) {
+      try {
+        check();
+      } catch (err) {
+        ctx.addIssue({ code: 'custom', path: [path], message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  });
+
 export const TriggerSchema = z
   .object({
-    type: z.enum(['webhook', 'manual']),
+    type: z.enum(['webhook', 'manual', 'schedule']),
     id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
     /** Optional structural description of the trigger payload for static type checks. */
     payload_schema: TypeDescriptorSchema.optional(),
+    schedule: ScheduleSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((t, ctx) => {
+    if (t.type === 'schedule' && !t.schedule) ctx.addIssue({ code: 'custom', path: ['schedule'], message: 'schedule ({ cron, timezone }) is required for a schedule trigger' });
+    if (t.type !== 'schedule' && t.schedule) ctx.addIssue({ code: 'custom', path: ['schedule'], message: 'schedule is only valid with trigger type "schedule"' });
+  });
 
 const CanvasPositionSchema = z
   .object({ x: z.number().finite().min(-1e6).max(1e6), y: z.number().finite().min(-1e6).max(1e6) })

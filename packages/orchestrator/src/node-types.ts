@@ -181,6 +181,84 @@ const WhatsAppSendDefinitionSchema = z
     if (type === 'template' && !p.template_name) ctx.addIssue({ code: 'custom', path: ['template_name'], message: 'template_name is required for message_type "template"' });
   });
 
+// ---- utility nodes ---------------------------------------------------------------------------------
+
+export const CONDITION_OPERATORS = [
+  'equals',
+  'not_equals',
+  'contains',
+  'not_contains',
+  'starts_with',
+  'ends_with',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'is_empty',
+  'is_not_empty',
+  'is_true',
+  'is_false',
+] as const;
+export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
+export const UNARY_CONDITION_OPERATORS: readonly ConditionOperator[] = ['is_empty', 'is_not_empty', 'is_true', 'is_false'];
+
+export const ConditionParamsSchema = z
+  .object({
+    value: z.unknown(),
+    operator: z.enum(CONDITION_OPERATORS),
+    compare: z.unknown().optional(),
+    case_sensitive: z.boolean().default(false),
+  })
+  .strict();
+
+const ConditionDefinitionSchema = z
+  .object({
+    value: z.unknown(),
+    operator: z.enum(CONDITION_OPERATORS),
+    compare: z.unknown().optional(),
+    case_sensitive: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((p, ctx) => {
+    if (!UNARY_CONDITION_OPERATORS.includes(p.operator) && p.compare === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['compare'], message: `operator "${p.operator}" needs a value to compare with` });
+    }
+  });
+
+export const WebPageParamsSchema = z
+  .object({
+    url: z.string().min(1).max(8_192),
+    max_chars: z.number().int().min(100).max(200_000).default(20_000),
+  })
+  .strict();
+
+const WebPageDefinitionSchema = z.object({ url: z.string().min(1).max(8_192), max_chars: orTemplate(z.number().int().min(100).max(200_000)).optional() }).strict();
+
+export const RssReadParamsSchema = z
+  .object({
+    url: z.string().min(1).max(8_192),
+    limit: z.number().int().min(1).max(50).default(10),
+  })
+  .strict();
+
+const RssReadDefinitionSchema = z.object({ url: z.string().min(1).max(8_192), limit: orTemplate(z.number().int().min(1).max(50)).optional() }).strict();
+
+export const DateTimeParamsSchema = z
+  .object({
+    timezone: z.string().min(1).max(64).default('Europe/Istanbul'),
+    add_days: z.number().int().min(-3_650).max(3_650).default(0),
+    add_hours: z.number().int().min(-87_600).max(87_600).default(0),
+  })
+  .strict();
+
+const DateTimeDefinitionSchema = z
+  .object({
+    timezone: z.string().min(1).max(64).optional(),
+    add_days: orTemplate(z.number().int().min(-3_650).max(3_650)).optional(),
+    add_hours: orTemplate(z.number().int().min(-87_600).max(87_600)).optional(),
+  })
+  .strict();
+
 export interface NodeTypeSpec {
   paramsSchema: z.ZodTypeAny;
   /** Top-level param keys in which `$secrets.*` may appear (authorised injection points). */
@@ -293,6 +371,74 @@ export const NODE_TYPE_SPECS: Readonly<Record<NodeType, NodeTypeSpec>> = {
     }),
     sandboxed: false,
   },
+  condition: {
+    paramsSchema: ConditionParamsSchema,
+    secretParamKeys: [],
+    rawParamKeys: [],
+    paramTypes: {},
+    outputType: () => ({ type: 'object', properties: { passed: { type: 'boolean' }, failed: { type: 'boolean' }, value: ANY }, additional: false }),
+    sandboxed: false,
+  },
+  web_page: {
+    paramsSchema: WebPageParamsSchema,
+    secretParamKeys: [],
+    rawParamKeys: [],
+    paramTypes: { url: { type: 'string' } },
+    outputType: () => ({
+      type: 'object',
+      properties: { url: { type: 'string' }, status: { type: 'number' }, title: { type: 'string' }, text: { type: 'string' }, length: { type: 'number' }, truncated: { type: 'boolean' } },
+      additional: false,
+    }),
+    sandboxed: false,
+  },
+  rss_read: {
+    paramsSchema: RssReadParamsSchema,
+    secretParamKeys: [],
+    rawParamKeys: [],
+    paramTypes: { url: { type: 'string' } },
+    outputType: () => ({
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        count: { type: 'number' },
+        items: {
+          type: 'array',
+          items: { type: 'object', properties: { title: { type: 'string' }, link: { type: 'string' }, date: { type: 'string' }, summary: { type: 'string' } }, additional: false },
+        },
+        text: { type: 'string' },
+      },
+      additional: false,
+    }),
+    sandboxed: false,
+  },
+  datetime: {
+    paramsSchema: DateTimeParamsSchema,
+    secretParamKeys: [],
+    rawParamKeys: [],
+    paramTypes: { timezone: { type: 'string' } },
+    outputType: () => ({
+      type: 'object',
+      properties: Object.fromEntries(
+        [
+          ['iso', 'string'],
+          ['date', 'string'],
+          ['time', 'string'],
+          ['text', 'string'],
+          ['weekday', 'string'],
+          ['month_name', 'string'],
+          ['day', 'number'],
+          ['month', 'number'],
+          ['year', 'number'],
+          ['hour', 'number'],
+          ['minute', 'number'],
+          ['unix', 'number'],
+          ['timezone', 'string'],
+        ].map(([k, t]) => [k, { type: t } as TypeDescriptor]),
+      ),
+      additional: false,
+    }),
+    sandboxed: false,
+  },
 };
 
 /**
@@ -327,6 +473,14 @@ export function definitionParamsSchema(type: NodeType): z.ZodTypeAny {
       return EmailSendDefinitionSchema;
     case 'whatsapp_send':
       return WhatsAppSendDefinitionSchema;
+    case 'condition':
+      return ConditionDefinitionSchema;
+    case 'web_page':
+      return WebPageDefinitionSchema;
+    case 'rss_read':
+      return RssReadDefinitionSchema;
+    case 'datetime':
+      return DateTimeDefinitionSchema;
     default:
       return NODE_TYPE_SPECS[type].paramsSchema;
   }

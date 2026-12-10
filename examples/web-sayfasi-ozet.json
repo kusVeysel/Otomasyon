@@ -1,0 +1,41 @@
+{
+  "name": "Web sayfası özetle",
+  "description": "Verilen adresteki sayfanın metnini çıkarır ve yerel modelle 5 maddede özetler.",
+  "trigger": { "type": "manual" },
+  "nodes": [
+    {
+      "id": "sayfa",
+      "type": "web_page",
+      "depends_on": ["$trigger"],
+      "params": { "url": "{{ $trigger.adres }}", "max_chars": 5000 }
+    },
+    {
+      "id": "ozet",
+      "type": "llm_chat",
+      "depends_on": ["sayfa"],
+      "params": {
+        "provider": "local",
+        "system": "Metinleri özetlersin. Yalnızca verilen metne dayan, Türkçe yaz.",
+        "prompt": "Sayfa başlığı: {{ $nodes.sayfa.data.payload.title }}\n\nMetin:\n{{ $nodes.sayfa.data.payload.text }}\n\nBu sayfayı en önemli 5 madde hâlinde özetle.",
+        "temperature": 0.2
+      }
+    },
+    {
+      "id": "sonuc",
+      "type": "transform",
+      "depends_on": ["sayfa", "ozet"],
+      "params": {
+        "output": {
+          "baslik": "{{ $nodes.sayfa.data.payload.title }}",
+          "adres": "{{ $nodes.sayfa.data.payload.url }}",
+          "ozet": "{{ $nodes.ozet.data.payload.text }}"
+        }
+      }
+    }
+  ],
+  "ui": {
+    "trigger": { "x": 40, "y": 160 },
+    "nodes": { "sayfa": { "x": 330, "y": 160 }, "ozet": { "x": 620, "y": 80 }, "sonuc": { "x": 910, "y": 160 } },
+    "sample_input": { "adres": "https://tr.wikipedia.org/wiki/İzmir" }
+  }
+}
