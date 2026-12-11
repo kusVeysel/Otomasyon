@@ -67,13 +67,17 @@ Windows'ta sandbox soketi `\\.\pipe\otonom-sandbox` named pipe'ıdır.
 Arayüz Docker yığınının bir parçasıdır (`ui` servisi): `docker compose up -d` ile birlikte açılır,
 **http://127.0.0.1:3000** adresinden kullanılır. `ui/` klasörü kapsayıcıya salt okunur bağlıdır; arayüz
 dosyalarındaki değişiklikler sayfa yenilenince gelir (yeni bir dosya eklenirse `docker compose restart ui`).
-Docker olmadan denemek için `node ui/server.mjs` (veya `ui\baslat.cmd`) da çalışır; ikisi aynı anda çalışamaz
-(ikisi de 3000 portunu kullanır).
+`ui\baslat.cmd` servisleri (`docker compose up -d`) başlatıp arayüzü tarayıcıda açar. Docker olmadan denemek için
+`node ui/server.mjs` de çalışır, ama `ui` servisiyle aynı anda çalışamaz (ikisi de 3000 portunu kullanır; port
+doluyken `docker compose up` arayüzle birlikte **worker'ı da başlatmaz**, zamanlanmış akışlar çalışmaz).
 
 ### Sürekli açık çalıştırma
 
-Tüm servisler `restart: unless-stopped` ile tanımlıdır: Docker Desktop açıldığında kendiliğinden kalkarlar.
-Bunun için:
+Tüm servisler `restart: unless-stopped` ile tanımlıdır; ancak Docker her açılışta hepsini geri getirmeyebilir
+(2026-12-11'de worker ve arayüz kapalı kaldı). Bu yüzden `scripts\otomatik-baslat.cmd` Docker hazır olunca
+`docker compose up -d` çalıştırır (günlük: `%TEMP%\otonomsistem-baslat.log`). Bunun için:
+
+0. Windows Başlangıç klasörüne (`Win+R` → `shell:startup`) `scripts\otomatik-baslat.cmd` için bir kısayol ekleyin.
 
 1. Docker Desktop → Settings → General → **Start Docker Desktop when you sign in** açık olsun.
 2. Yerel LLM için Ollama Windows açılışında başlasın (kurulum bunu Başlangıç klasörüne ekler).

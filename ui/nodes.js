@@ -165,22 +165,24 @@
       desc: 'Gmail hesabınızdan e-posta gönderir (uygulama şifresiyle, SMTP).',
       fields: [
         credField('gmail'),
-        { key: 'to', label: 'Alıcı(lar)', type: 'text', expr: true, required: true, placeholder: 'ali@ornek.com, ayse@ornek.com', help: 'Birden çok adresi virgülle ayırın ya da girdiden alın: {{ $trigger.alicilar }} (metin veya ["a@…", "b@…"] listesi).' },
+        { key: 'to', label: 'Alıcı(lar)', type: 'text', expr: true, required: true, default: '{{ $trigger.alicilar }}', placeholder: 'ali@ornek.com, ayse@ornek.com', help: 'Birden çok adresi virgülle ayırın ya da girdiden alın: {{ $trigger.alicilar }} (metin veya ["a@…", "b@…"] listesi).' },
         { key: 'cc', label: 'Bilgi (CC)', type: 'text', expr: true },
         { key: 'subject', label: 'Konu', type: 'text', expr: true, required: true },
         { key: 'text', label: 'İleti (düz metin)', type: 'textarea', rows: 6, expr: true },
         { key: 'html', label: 'İleti (HTML, isteğe bağlı)', type: 'textarea', rows: 3, expr: true },
-        { key: 'from_name', label: 'Gönderen adı', type: 'text', placeholder: 'Örn: OtonomSistem' },
-        { key: 'count', label: 'Kaç adet gönderilsin (1–10)', type: 'number', min: 1, max: 10, step: 1, expr: true, placeholder: '1', help: 'Kopyalar 1 sn arayla gider; konuya (1/3), (2/3)… eklenir. Örn: {{ $trigger.adet }}' },
+        { key: 'from_name', label: 'Gönderen adı', type: 'text', expr: true, default: '{{ $trigger.gonderen }}', placeholder: 'Örn: {{ $trigger.gonderen }}', help: 'Girdi JSON\'undaki "gonderen" alanından gelir. Boşsa Gmail hesabınızdaki adınız görünür.' },
+        { key: 'count', label: 'Kaç adet gönderilsin (1–10)', type: 'number', min: 1, max: 10, step: 1, expr: true, default: '{{ $trigger.adet }}', placeholder: '1', help: 'Kopyalar 1 sn arayla gider; konuya (1/3), (2/3)… eklenir. Örn: {{ $trigger.adet }}' },
       ],
       outputs: [{ path: 'message_id', label: 'Mesaj kimliği' }, { path: 'accepted', label: 'Kabul edilen alıcılar' }, { path: 'sent', label: 'Gönderilen adet' }],
+      // Düğüm eklenince tetikleyicinin girdi JSON'una (yoksa) eklenen alanlar: alıcılar her zaman JSON'dan gelir.
+      sampleInput: { alicilar: ['ornek@gmail.com'], gonderen: '', adet: 1 },
     },
     whatsapp: {
       label: 'WhatsApp', sub: 'Mesaj gönder', category: 'comm', icon: 'WA', color: '#25d366', type: 'whatsapp_send', idBase: 'whatsapp',
       desc: 'Resmî WhatsApp Cloud API ile mesaj gönderir.',
       fields: [
         credField('whatsapp'),
-        { key: 'to', label: 'Alıcı numara', type: 'text', expr: true, required: true, placeholder: '905321234567', help: 'Ülke koduyla; +, boşluk ve tire otomatik temizlenir.' },
+        { key: 'to', label: 'Alıcı numara', type: 'text', expr: true, required: true, default: '{{ $trigger.telefon }}', placeholder: '905321234567', help: 'Ülke koduyla; +, boşluk ve tire otomatik temizlenir.' },
         {
           key: 'message_type', label: 'Mesaj türü', type: 'select', default: 'text',
           options: [{ value: 'text', label: 'Serbest metin (son 24 saatte size yazan kişiye)' }, { value: 'template', label: 'Onaylı şablon' }],
@@ -190,6 +192,7 @@
         { key: 'template_language', label: 'Şablon dili', type: 'text', default: 'en_US', showIf: (v) => v.message_type === 'template', help: 'hello_world şablonu en_US dilindedir.' },
       ],
       outputs: [{ path: 'message_id', label: 'Mesaj kimliği' }, { path: 'to', label: 'Alıcı' }],
+      sampleInput: { telefon: '905321234567' },
     },
     condition: {
       label: 'Koşul (Eğer)', sub: 'Evet / Hayır dalı', category: 'logic', icon: 'IF', color: '#a855f7', type: 'condition', idBase: 'kosul', branches: true,

@@ -299,6 +299,7 @@
     const taken = new Set(ed.nodes.keys());
     const id = N.uniqueId(N.KINDS[kind].idBase, taken);
     ed.nodes.set(id, newNodeState(id, kind, x, y));
+    ensureSampleInput(kind);
     if (from && exists(from)) {
       const branch = freeBranch(from);
       ed.edges.push(branch ? { from, to: id, branch } : { from, to: id });
@@ -308,6 +309,28 @@
     select({ type: 'node', id });
     renderEdges();
     updateEmptyHint();
+  }
+
+  /**
+   * Alıcı gibi alanlar varsayılan olarak {{ $trigger.… }} kullanır; karşılıkları tetikleyicinin girdi JSON'unda
+   * yoksa eklenir (mevcut değerlere dokunulmaz). JSON bozuksa bir şey yapmaz, kullanıcıyı uyarır.
+   */
+  function ensureSampleInput(kind) {
+    const wanted = N.KINDS[kind].sampleInput;
+    if (!wanted) return;
+    let sample;
+    try {
+      sample = JSON.parse(ed.trigger.sample.trim() || '{}');
+    } catch {
+      flash(`Girdi JSON'u hatalı; şu alanları elle ekleyin: ${Object.keys(wanted).join(', ')}`);
+      return;
+    }
+    if (!sample || typeof sample !== 'object' || Array.isArray(sample)) return;
+    const added = Object.keys(wanted).filter((k) => !(k in sample));
+    if (!added.length) return;
+    for (const k of added) sample[k] = wanted[k];
+    ed.trigger.sample = JSON.stringify(sample, null, 2);
+    flash(`Tetikleyicinin girdi JSON'una eklendi: ${added.join(', ')}. Değerleri tetikleyiciye tıklayıp düzenleyin.`);
   }
 
   /** Paletten tıklayınca: seçili düğümün (yoksa son düğümün) arkasına ekle ve bağla. */

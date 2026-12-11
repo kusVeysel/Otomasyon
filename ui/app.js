@@ -95,11 +95,30 @@ async function loadWorkflows() {
 
 // Akışta kullanılan $trigger.<alan> adlarını topla.
 function triggerKeys(def) {
+  // Sıra: alanların akışta ilk kullanıldığı sıra (veritabanı JSON anahtarlarını kendi sıralar, ona güvenilmez),
+  // sonra kayıtlı örnekte olup akışta geçmeyenler. Sol ve sağ kutu bu tek sırayı kullanır.
   const keys = new Set();
-  const text = JSON.stringify(def);
-  for (const m of text.matchAll(/\$trigger\.([A-Za-z_][A-Za-z0-9_]*)/g)) keys.add(m[1]);
+  const saved = savedInput(def);
+  for (const m of JSON.stringify(def.nodes ?? []).matchAll(/\$trigger\.([A-Za-z_][A-Za-z0-9_]*)/g)) keys.add(m[1]);
+  if (saved) Object.keys(saved).forEach((k) => keys.add(k));
   if (def.trigger?.payload_schema?.properties) Object.keys(def.trigger.payload_schema.properties).forEach((k) => keys.add(k));
   return [...keys];
+}
+
+/** Kayıtlı örneği triggerKeys sırasıyla yeniden dizer. */
+function orderedSaved(def) {
+  const saved = savedInput(def);
+  if (!saved) return null;
+  const out = {};
+  for (const k of triggerKeys(def)) if (k in saved) out[k] = saved[k];
+  return out;
+}
+
+// Akışın kendi kayıtlı girdisi: zamanlayıcının JSON'u ya da editördeki test girdisi (alıcılar, gönderen…).
+function savedInput(def) {
+  const t = def.trigger || {};
+  const saved = t.type === 'schedule' && t.schedule?.payload ? t.schedule.payload : def.ui?.sample_input;
+  return saved && typeof saved === 'object' ? saved : null;
 }
 
 function guessInput(def) {
@@ -113,7 +132,8 @@ function guessInput(def) {
 const ORNEK_DEGER = {
   sehir: 'İzmir', city: 'İzmir', mesaj: 'Ürünü iade etmek istiyorum', message: 'Ürünü iade etmek istiyorum',
   ad: 'Ahmet Yılmaz', name: 'Ahmet Yılmaz', email: 'ornek@site.com', konu: 'Teslimat gecikmesi',
-  urun: 'Kablosuz kulaklık', siparis_no: 'SP-10234', tutar: 499.9, adet: 2,
+  urun: 'Kablosuz kulaklık', siparis_no: 'SP-10234', tutar: 499.9, adet: 1,
+  alicilar: ['ornek@gmail.com'], gonderen: 'Adınız Soyadınız', telefon: '905321234567', adres: 'https://tr.wikipedia.org/wiki/İzmir',
 };
 function exampleInput(def) {
   const keys = triggerKeys(def);
@@ -142,10 +162,11 @@ async function selectWorkflow(id) {
   $('toggleBtn').textContent = workflow.enabled ? '⏸ Durdur' : '▶ Etkinleştir';
   $('toggleBtn').className = workflow.enabled ? 'ghost' : 'ok';
   $('disabledNote').hidden = workflow.enabled;
+  // Sol: boş şablon (her alan ""), kullanıcı doldurur. Sağ: akışın kayıtlı örnek verisi (alıcılar dâhil);
+  // "Sola kopyala" ile sola alınır.
+  const saved = orderedSaved(workflow.definition);
   $('input').value = guessInput(workflow.definition);
-  // Editörde girilen test verisi varsa sağdaki örnek odur.
-  const sample = workflow.definition.ui?.sample_input;
-  $('inputExample').value = sample ? JSON.stringify(sample, null, 2) : exampleInput(workflow.definition);
+  $('inputExample').value = saved ? JSON.stringify(saved, null, 2) : exampleInput(workflow.definition);
   $('editor').value = JSON.stringify(workflow.definition, null, 2);
   $('editMsg').textContent = '';
   $('editIssues').hidden = true;

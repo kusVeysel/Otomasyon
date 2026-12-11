@@ -6,20 +6,34 @@
     "schedule": {
       "cron": "30 7 * * *",
       "timezone": "Europe/Istanbul",
-      "payload": { "alicilar": ["ornek@gmail.com"], "sehir": "İzmir", "enlem": 38.42, "boylam": 27.14 }
+      "payload": {
+        "alicilar": [
+          "ornek@gmail.com"
+        ],
+        "sehir": "İzmir",
+        "enlem": 38.42,
+        "boylam": 27.14,
+        "gonderen": ""
+      }
     }
   },
   "nodes": [
     {
       "id": "tarih",
       "type": "datetime",
-      "depends_on": ["$trigger"],
-      "params": { "timezone": "Europe/Istanbul" }
+      "depends_on": [
+        "$trigger"
+      ],
+      "params": {
+        "timezone": "Europe/Istanbul"
+      }
     },
     {
       "id": "hava",
       "type": "http_request",
-      "depends_on": ["$trigger"],
+      "depends_on": [
+        "$trigger"
+      ],
       "params": {
         "method": "GET",
         "url": "https://api.open-meteo.com/v1/forecast",
@@ -36,7 +50,10 @@
     {
       "id": "yorum",
       "type": "llm_chat",
-      "depends_on": ["tarih", "hava"],
+      "depends_on": [
+        "tarih",
+        "hava"
+      ],
       "params": {
         "provider": "local",
         "system": "Hava durumu sunucususun. Kısa, samimi ve Türkçe yaz. Sayıları değiştirme.",
@@ -47,19 +64,43 @@
     {
       "id": "mail",
       "type": "email_send",
-      "depends_on": ["yorum"],
+      "depends_on": [
+        "yorum"
+      ],
       "params": {
         "credential": "{{ $secrets.gmail }}",
         "to": "{{ $trigger.alicilar }}",
         "subject": "{{ $trigger.sehir }} hava durumu — {{ $nodes.tarih.data.payload.date }}",
-        "text": "{{ $nodes.yorum.data.payload.text }}\n\n— OtonomSistem (her sabah 07:30)",
-        "from_name": "OtonomSistem Hava"
+        "text": "{{ $nodes.yorum.data.payload.text }}",
+        "from_name": "{{ $trigger.gonderen }}"
       },
-      "retry": { "max_attempts": 1 }
+      "retry": {
+        "max_attempts": 1
+      }
     }
   ],
   "ui": {
-    "trigger": { "x": 40, "y": 160 },
-    "nodes": { "tarih": { "x": 330, "y": 80 }, "hava": { "x": 330, "y": 240 }, "yorum": { "x": 620, "y": 160 }, "mail": { "x": 910, "y": 160 } }
+    "trigger": {
+      "x": 40,
+      "y": 160
+    },
+    "nodes": {
+      "tarih": {
+        "x": 330,
+        "y": 80
+      },
+      "hava": {
+        "x": 330,
+        "y": 240
+      },
+      "yorum": {
+        "x": 620,
+        "y": 160
+      },
+      "mail": {
+        "x": 910,
+        "y": 160
+      }
+    }
   }
 }

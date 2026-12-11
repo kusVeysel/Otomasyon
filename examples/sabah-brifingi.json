@@ -6,20 +6,36 @@
     "schedule": {
       "cron": "45 7 * * 1-5",
       "timezone": "Europe/Istanbul",
-      "payload": { "alicilar": ["ornek@gmail.com"], "sehir": "İzmir", "enlem": 38.42, "boylam": 27.14, "haber_sayisi": 6, "yagmur_esigi": 50 }
+      "payload": {
+        "alicilar": [
+          "ornek@gmail.com"
+        ],
+        "sehir": "İzmir",
+        "enlem": 38.42,
+        "boylam": 27.14,
+        "haber_sayisi": 6,
+        "yagmur_esigi": 50,
+        "gonderen": ""
+      }
     }
   },
   "nodes": [
     {
       "id": "tarih",
       "type": "datetime",
-      "depends_on": ["$trigger"],
-      "params": { "timezone": "Europe/Istanbul" }
+      "depends_on": [
+        "$trigger"
+      ],
+      "params": {
+        "timezone": "Europe/Istanbul"
+      }
     },
     {
       "id": "hava",
       "type": "http_request",
-      "depends_on": ["$trigger"],
+      "depends_on": [
+        "$trigger"
+      ],
       "params": {
         "method": "GET",
         "url": "https://api.open-meteo.com/v1/forecast",
@@ -36,13 +52,20 @@
     {
       "id": "haberler",
       "type": "rss_read",
-      "depends_on": ["$trigger"],
-      "params": { "url": "https://feeds.bbci.co.uk/turkce/rss.xml", "limit": "{{ $trigger.haber_sayisi }}" }
+      "depends_on": [
+        "$trigger"
+      ],
+      "params": {
+        "url": "https://feeds.bbci.co.uk/turkce/rss.xml",
+        "limit": "{{ $trigger.haber_sayisi }}"
+      }
     },
     {
       "id": "yagmur_kontrol",
       "type": "condition",
-      "depends_on": ["hava"],
+      "depends_on": [
+        "hava"
+      ],
       "params": {
         "value": "{{ $nodes.hava.data.payload.body.daily.precipitation_probability_max[0] }}",
         "operator": "gte",
@@ -52,7 +75,9 @@
     {
       "id": "semsiye_notu",
       "type": "transform",
-      "depends_on": ["yagmur_kontrol"],
+      "depends_on": [
+        "yagmur_kontrol"
+      ],
       "run_if": "{{ $nodes.yagmur_kontrol.data.payload.passed }}",
       "params": {
         "output": {
@@ -63,7 +88,9 @@
     {
       "id": "gunes_notu",
       "type": "transform",
-      "depends_on": ["yagmur_kontrol"],
+      "depends_on": [
+        "yagmur_kontrol"
+      ],
       "run_if": "{{ $nodes.yagmur_kontrol.data.payload.failed }}",
       "params": {
         "output": {
@@ -74,7 +101,9 @@
     {
       "id": "haber_analizi",
       "type": "llm_chat",
-      "depends_on": ["haberler"],
+      "depends_on": [
+        "haberler"
+      ],
       "params": {
         "provider": "local",
         "system": "Tarafsız bir haber editörüsün. Yalnızca verilen haberlere dayan, uydurma bilgi ekleme. Yalnızca JSON döndür.",
@@ -86,13 +115,24 @@
     {
       "id": "onemli_haber",
       "type": "condition",
-      "depends_on": ["haber_analizi"],
-      "params": { "value": "{{ $nodes.haber_analizi.data.payload.json.onemli_mi }}", "operator": "is_true" }
+      "depends_on": [
+        "haber_analizi"
+      ],
+      "params": {
+        "value": "{{ $nodes.haber_analizi.data.payload.json.onemli_mi }}",
+        "operator": "is_true"
+      }
     },
     {
       "id": "brifing",
       "type": "llm_chat",
-      "depends_on": ["tarih", "hava", "semsiye_notu", "gunes_notu", "haber_analizi"],
+      "depends_on": [
+        "tarih",
+        "hava",
+        "semsiye_notu",
+        "gunes_notu",
+        "haber_analizi"
+      ],
       "params": {
         "provider": "local",
         "system": "Samimi ama özlü bir kişisel asistansın. Türkçe yaz. Sayıları ve haberleri değiştirme, yeni bilgi ekleme.",
@@ -103,45 +143,89 @@
     {
       "id": "brifing_maili",
       "type": "email_send",
-      "depends_on": ["brifing"],
+      "depends_on": [
+        "brifing"
+      ],
       "params": {
         "credential": "{{ $secrets.gmail }}",
         "to": "{{ $trigger.alicilar }}",
         "subject": "☀️ Sabah brifingi — {{ $nodes.tarih.data.payload.text }}",
-        "text": "{{ $nodes.brifing.data.payload.text }}\n\n---\nKaynak haberler:\n{{ $nodes.haberler.data.payload.text }}\n\n— OtonomSistem",
-        "from_name": "OtonomSistem Brifing"
+        "text": "{{ $nodes.brifing.data.payload.text }}\n\n---\nKaynak haberler:\n{{ $nodes.haberler.data.payload.text }}",
+        "from_name": "{{ $trigger.gonderen }}"
       },
-      "retry": { "max_attempts": 1 }
+      "retry": {
+        "max_attempts": 1
+      }
     },
     {
       "id": "onemli_uyari",
       "type": "email_send",
-      "depends_on": ["onemli_haber"],
+      "depends_on": [
+        "onemli_haber"
+      ],
       "run_if": "{{ $nodes.onemli_haber.data.payload.passed }}",
       "params": {
         "credential": "{{ $secrets.gmail }}",
         "to": "{{ $trigger.alicilar }}",
         "subject": "🔴 Önemli gelişme: {{ $nodes.haber_analizi.data.payload.json.en_onemli }}",
-        "text": "{{ $nodes.haber_analizi.data.payload.json.en_onemli }}\n\nİlgili haberler:\n{{ $nodes.haberler.data.payload.text }}\n\n— OtonomSistem",
-        "from_name": "OtonomSistem Uyarı"
+        "text": "{{ $nodes.haber_analizi.data.payload.json.en_onemli }}\n\nİlgili haberler:\n{{ $nodes.haberler.data.payload.text }}",
+        "from_name": "{{ $trigger.gonderen }}"
       },
-      "retry": { "max_attempts": 1 }
+      "retry": {
+        "max_attempts": 1
+      }
     }
   ],
   "ui": {
-    "trigger": { "x": 40, "y": 280 },
+    "trigger": {
+      "x": 40,
+      "y": 280
+    },
     "nodes": {
-      "tarih": { "x": 330, "y": 60 },
-      "hava": { "x": 330, "y": 280 },
-      "haberler": { "x": 330, "y": 500 },
-      "yagmur_kontrol": { "x": 620, "y": 280 },
-      "haber_analizi": { "x": 620, "y": 500 },
-      "semsiye_notu": { "x": 910, "y": 190 },
-      "gunes_notu": { "x": 910, "y": 370 },
-      "onemli_haber": { "x": 910, "y": 600 },
-      "brifing": { "x": 1200, "y": 280 },
-      "onemli_uyari": { "x": 1200, "y": 600 },
-      "brifing_maili": { "x": 1490, "y": 280 }
+      "tarih": {
+        "x": 330,
+        "y": 60
+      },
+      "hava": {
+        "x": 330,
+        "y": 280
+      },
+      "haberler": {
+        "x": 330,
+        "y": 500
+      },
+      "yagmur_kontrol": {
+        "x": 620,
+        "y": 280
+      },
+      "haber_analizi": {
+        "x": 620,
+        "y": 500
+      },
+      "semsiye_notu": {
+        "x": 910,
+        "y": 190
+      },
+      "gunes_notu": {
+        "x": 910,
+        "y": 370
+      },
+      "onemli_haber": {
+        "x": 910,
+        "y": 600
+      },
+      "brifing": {
+        "x": 1200,
+        "y": 280
+      },
+      "onemli_uyari": {
+        "x": 1200,
+        "y": 600
+      },
+      "brifing_maili": {
+        "x": 1490,
+        "y": 280
+      }
     }
   }
 }

@@ -1,13 +1,16 @@
 {
   "name": "Müşteri mesajı yönlendirme",
   "description": "Mesajı yerel modelle sınıflandırır. Aciliyet yüksekse destek ekibine hemen mail atar (Evet dalı); değilse müşteriye yanıt taslağı hazırlar (Hayır dalı).",
-  "trigger": { "type": "manual" },
-  "vars": { "destek_epostasi": "ornek@gmail.com" },
+  "trigger": {
+    "type": "manual"
+  },
   "nodes": [
     {
       "id": "siniflandir",
       "type": "llm_chat",
-      "depends_on": ["$trigger"],
+      "depends_on": [
+        "$trigger"
+      ],
       "params": {
         "provider": "local",
         "system": "Müşteri mesajlarını sınıflandırırsın. Yalnızca JSON döndür. Sinirli, tehdit içeren, para kaybı ya da güvenlik sorunu bildiren mesajlar 'yüksek' aciliyettir.",
@@ -19,27 +22,39 @@
     {
       "id": "acil_mi",
       "type": "condition",
-      "depends_on": ["siniflandir"],
-      "params": { "value": "{{ $nodes.siniflandir.data.payload.json.aciliyet }}", "operator": "equals", "compare": "yüksek" }
+      "depends_on": [
+        "siniflandir"
+      ],
+      "params": {
+        "value": "{{ $nodes.siniflandir.data.payload.json.aciliyet }}",
+        "operator": "equals",
+        "compare": "yüksek"
+      }
     },
     {
       "id": "acil_bildirim",
       "type": "email_send",
-      "depends_on": ["acil_mi"],
+      "depends_on": [
+        "acil_mi"
+      ],
       "run_if": "{{ $nodes.acil_mi.data.payload.passed }}",
       "params": {
         "credential": "{{ $secrets.gmail }}",
-        "to": "{{ $vars.destek_epostasi }}",
+        "to": "{{ $trigger.alicilar }}",
         "subject": "ACİL müşteri mesajı: {{ $trigger.ad }} ({{ $nodes.siniflandir.data.payload.json.konu }})",
         "text": "Müşteri: {{ $trigger.ad }}\nKonu: {{ $nodes.siniflandir.data.payload.json.konu }}\nNeden acil: {{ $nodes.siniflandir.data.payload.json.neden }}\n\nMesaj:\n{{ $trigger.mesaj }}",
-        "from_name": "OtonomSistem Destek"
+        "from_name": "{{ $trigger.gonderen }}"
       },
-      "retry": { "max_attempts": 1 }
+      "retry": {
+        "max_attempts": 1
+      }
     },
     {
       "id": "yanit_taslagi",
       "type": "llm_chat",
-      "depends_on": ["acil_mi"],
+      "depends_on": [
+        "acil_mi"
+      ],
       "run_if": "{{ $nodes.acil_mi.data.payload.failed }}",
       "params": {
         "provider": "local",
@@ -50,13 +65,35 @@
     }
   ],
   "ui": {
-    "trigger": { "x": 40, "y": 160 },
-    "nodes": {
-      "siniflandir": { "x": 330, "y": 160 },
-      "acil_mi": { "x": 620, "y": 160 },
-      "acil_bildirim": { "x": 910, "y": 60 },
-      "yanit_taslagi": { "x": 910, "y": 260 }
+    "trigger": {
+      "x": 40,
+      "y": 160
     },
-    "sample_input": { "ad": "Mehmet", "mesaj": "Kartımdan iki kez çekim yapılmış ve kimse telefonlarıma dönmüyor, hemen çözülmezse şikayet edeceğim!" }
+    "nodes": {
+      "siniflandir": {
+        "x": 330,
+        "y": 160
+      },
+      "acil_mi": {
+        "x": 620,
+        "y": 160
+      },
+      "acil_bildirim": {
+        "x": 910,
+        "y": 60
+      },
+      "yanit_taslagi": {
+        "x": 910,
+        "y": 260
+      }
+    },
+    "sample_input": {
+      "ad": "Mehmet",
+      "mesaj": "Kartımdan iki kez çekim yapılmış ve kimse telefonlarıma dönmüyor, hemen çözülmezse şikayet edeceğim!",
+      "alicilar": [
+        "ornek@gmail.com"
+      ],
+      "gonderen": ""
+    }
   }
 }
