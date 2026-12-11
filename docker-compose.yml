@@ -2,6 +2,9 @@
 #   docker compose up -d --build                 # core services
 #   docker compose --profile llm up -d --build   # + local Ollama for autonomous_agent nodes
 
+# Proje adı sabit: klasörün adı değişse de aynı kapsayıcılar ve veriler (pgdata, vault_keys…) kullanılır.
+name: otonomsistem
+
 x-hardening: &hardening
   read_only: true
   cap_drop: ["ALL"]
@@ -91,7 +94,7 @@ services:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
     volumes:
       - vault_keys:/run/vault:ro
-    networks: [control_net]
+    networks: [control_net, ui_net]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -166,7 +169,7 @@ services:
       - "127.0.0.1:${UI_HOST_PORT:-3000}:3000"
     volumes:
       - ./ui:/app/ui:ro
-    networks: [control_net]
+    networks: [ui_net] # yalnızca api-gateway'e erişir; veritabanı ve Redis'i göremez
     depends_on:
       api-gateway: { condition: service_started }
     healthcheck:
@@ -186,6 +189,8 @@ services:
 
 networks:
   control_net:
+    driver: bridge
+  ui_net:
     driver: bridge
   sandbox_net:
     driver: bridge

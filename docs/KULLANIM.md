@@ -1,6 +1,6 @@
 # OtonomSistem — Kurulum ve Kullanım Kılavuzu
 
-`README.md` spesifikasyonuna göre üretilmiş, local-first, zero-trust iş akışı motoru.
+[`SPESIFIKASYON.md`](SPESIFIKASYON.md) şartnamesine göre üretilmiş, local-first, zero-trust iş akışı motoru.
 Sistemin içeride nasıl çalıştığı (servisler, dosyalar, akışlar, durumlar) için: [`MIMARI.md`](MIMARI.md).
 
 ## Monorepo yapısı
@@ -16,12 +16,13 @@ packages/
   orchestrator/       DAG doğrulama, tip sistemi, durum makinesi, retry/backoff, Saga, BullMQ, PostgreSQL
 apps/
   api-gateway/        Fastify: webhook (HMAC), yönetim API'si, onay API'si, RBAC, rate-limit, idempotency
-  worker/             BullMQ worker, DLQ, sweeper (kayıp iş kurtarma)
+  worker/             BullMQ worker, DLQ, sweeper (kayıp iş kurtarma), zamanlayıcı (cron tetikleyici)
   sandbox-runner/     UDS sunucusu + izole tek-kullanımlık Node alt süreci (executor.cjs)
-migrations/001_init.sql
+ui/                   Web arayüzü: sürükle-bırak editör, kimlik bilgileri, çalıştırma ekranı (Docker "ui" servisi)
+migrations/           001_init.sql, 002_schedule_trigger.sql
 docker-compose.yml, Dockerfile, .env.example
-examples/             Örnek iş akışları (Saga + onay, otonom ajan)
-tests/                84 test (birim + gerçek PostgreSQL e2e + gerçek sandbox)
+examples/             Hazır örnek akışlar (zamanlayıcı, Koşul, LLM, Gmail, ajan, Saga)
+tests/                Birim + gerçek PostgreSQL e2e + gerçek sandbox testleri
 ```
 
 ## Gereksinimler
@@ -173,7 +174,6 @@ powershell -ExecutionPolicy Bypass -File scripts\onay-ver.ps1 -OnayId <id> -Kara
 |---|---|---|
 | `examples/ajan-musteri.json` | Müşteri mesajını sınıflandırır, aciliyet ve yanıt taslağı üretir | — |
 | `examples/ajan-hava.json` | Open-Meteo'dan koordinat + 3 günlük tahmin çeker, öneri yazar | `HTTP_EGRESS_ALLOWLIST` içinde `geocoding-api.open-meteo.com,api.open-meteo.com` |
-| `examples/musteri-yanit-llm.json` | Yerel LLM ile sınıflandırır, yanıt taslağı yazar (görsel editör konumlarıyla) | — |
 | `examples/musteri-yonlendirme.json` | Sınıflandırır; **Koşul** ile aciliyet yüksekse destek ekibine mail, değilse yanıt taslağı | `gmail` kimlik bilgisi (yalnızca Evet dalı) |
 | `examples/web-sayfasi-ozet.json` | Verilen adresteki sayfanın metnini çıkarıp 5 maddede özetler | Sitenin alan adı allowlist'te (ör. `tr.wikipedia.org`) |
 | `examples/gunluk-hava-maili.json` | **Zamanlayıcı**: her sabah 07:30 hava tahmini + yorum maili | `api.open-meteo.com`, `smtp.gmail.com`, `gmail` |

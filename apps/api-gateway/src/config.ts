@@ -19,6 +19,11 @@ export function loadGatewayConfig(): GatewayConfig {
   const port = envInt('GATEWAY_PORT', 8080, { min: 1, max: 65_535 });
   const bootstrap = envOptional('BOOTSTRAP_ADMIN_TOKEN');
   if (bootstrap !== undefined && bootstrap.length < 32) throw new Error('BOOTSTRAP_ADMIN_TOKEN must be at least 32 characters');
+  // The .env.example placeholder is public (and long enough to pass the length check): never accept it.
+  if (bootstrap !== undefined && /CHANGE_ME/i.test(bootstrap)) throw new Error('BOOTSTRAP_ADMIN_TOKEN still has the .env.example placeholder; generate a random value');
+  for (const name of ['DATABASE_URL', 'REDIS_URL'] as const) {
+    if (/CHANGE_ME/i.test(process.env[name] ?? '')) throw new Error(`${name} contains a .env.example placeholder password; set POSTGRES_PASSWORD / REDIS_PASSWORD to random values`);
+  }
   return {
     host: envString('GATEWAY_HOST', '0.0.0.0'),
     port,

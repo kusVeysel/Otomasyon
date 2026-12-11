@@ -86,3 +86,27 @@ describe('redaction & audit chain', () => {
     expect(chainHash(null, { ...rec, actor: 'b' }).equals(h1)).toBe(false);
   });
 });
+
+describe('gateway config refuses public placeholder secrets', () => {
+  const base = { DATABASE_URL: 'postgres://u:strong@h:5432/d', REDIS_URL: 'redis://:strong@h:6379/0' };
+  const withEnv = async (env: Record<string, string>, fn: () => unknown): Promise<void> => {
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      await fn();
+    } finally {
+      for (const k of Object.keys(env)) delete process.env[k];
+      Object.assign(process.env, saved);
+    }
+  };
+
+  it('rejects the .env.example admin token and passwords, accepts random values', async () => {
+    const { loadGatewayConfig } = await import('../apps/api-gateway/src/config.js');
+    await withEnv({ ...base, BOOTSTRAP_ADMIN_TOKEN: 'CHANGE_ME_at_least_32_characters_long_admin_token' }, () =>
+      expect(() => loadGatewayConfig()).toThrow(/placeholder/));
+    await withEnv({ ...base, DATABASE_URL: 'postgres://u:CHANGE_ME_postgres_password@h:5432/d', BOOTSTRAP_ADMIN_TOKEN: 'x'.repeat(43) }, () =>
+      expect(() => loadGatewayConfig()).toThrow(/placeholder/));
+    await withEnv({ ...base, BOOTSTRAP_ADMIN_TOKEN: 'k3J9vQ2mX7pL0aZ8rT5wY1nB6cD4eF2gH9iJ0kL3mN5' }, () =>
+      expect(() => loadGatewayConfig()).not.toThrow());
+  });
+});

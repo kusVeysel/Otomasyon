@@ -39,8 +39,8 @@
       purpose: 'Başka bir sistem (site formu, ödeme sistemi, başka bir uygulama) imzalı bir HTTP isteği gönderdiğinde akışı başlatır. İsteğin gövdesi $trigger olur.',
       uses: ['Web sitenizdeki iletişim formundan gelen mesajı işlemek', 'Başka bir servisin olay bildirimini (sipariş, ödeme) karşılamak'],
       steps: [
-        'Tetikleyiciyi Webhook yapın ve akışı kaydedin.',
-        'Dış sistem POST /v1/webhooks/<akış-id> adresine JSON göndersin; istek HMAC imzası (WEBHOOK_HMAC_SECRET) taşımalıdır.',
+        'Tetikleyiciyi Webhook yapın ve akışı kaydedin. İlk kayıtta editör, webhook adresini ve bu akışa özel imza anahtarını bir kez gösterir; anahtarı saklayın. Kaybederseniz tetikleyici panelinden yenisini üretebilirsiniz (eskisi geçersiz olur).',
+        'Dış sistem POST /v1/webhooks/<akış-id> adresine JSON göndersin; istek x-timestamp ve x-signature (gövdenin bu anahtarla HMAC-SHA256 imzası) başlıklarını taşımalıdır. Örnek istemci: scripts/send-webhook.mjs.',
         'Gelen alanlara {{ $trigger.alan }} ile erişin.',
       ],
       example: 'Webhook (form) → Yerel LLM (sınıflandır) → Koşul (acil mi?) → Gmail',

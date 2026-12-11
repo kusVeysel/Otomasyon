@@ -3,7 +3,7 @@
 Bu belge sistemin **içeride nasıl çalıştığını** anlatır: hangi servis ne yapar, bir istek hangi
 dosyalardan geçer, durumlar nasıl değişir, hatalar ve onaylar nasıl ele alınır.
 Kurulum ve API kullanımı için [`KULLANIM.md`](KULLANIM.md), tasarım spesifikasyonu için
-[`../README.md`](../README.md) dosyasına bakın.
+[`SPESIFIKASYON.md`](SPESIFIKASYON.md) dosyasına bakın.
 
 ---
 
@@ -198,7 +198,7 @@ bu yüzden arayüzde adım adım canlı değil, durak noktalarında görünür.
 
 ### Diğer
 - `migrations/001_init.sql`: tüm şema ([§16](#16-veritabanı-şeması))
-- `examples/`: `order-saga.json` (Saga + onay), `agent-triage.json` (otonom ajan)
+- `examples/`: `order-saga.json` (Saga + onay), `ajan-musteri.json` ve `ajan-hava.json` (otonom ajan)
 - `scripts/send-webhook.mjs`: HMAC imzalı webhook gönderici
 - `tests/`: [§20](#20-testler)
 
