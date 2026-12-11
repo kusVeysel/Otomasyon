@@ -197,6 +197,19 @@ async function loadHistory() {
 }
 
 // ---- çalıştırma ---------------------------------------------------------------------------------
+// Akışın {{ $secrets.X }} ile istediği ama kayıtlı olmayan kimlik bilgileri (değerler okunmaz, yalnızca adlar).
+async function missingCredentials(def) {
+  const wanted = new Set([...JSON.stringify(def?.nodes ?? []).matchAll(/\$secrets\.([A-Za-z0-9_.:-]+)/g)].map((m) => m[1]));
+  if (wanted.size === 0) return [];
+  try {
+    const { items } = await api('GET', '/v1/credentials');
+    const have = new Set(items.map((c) => c.name));
+    return [...wanted].filter((n) => !have.has(n));
+  } catch {
+    return []; // listelenemezse çalıştırmayı engelleme; sunucu zaten hata verir
+  }
+}
+
 async function run() {
   let payload;
   try {
@@ -204,6 +217,12 @@ async function run() {
   } catch {
     $('runMsg').textContent = 'Girdi geçerli JSON değil.';
     $('runMsg').className = 'errmsg';
+    return;
+  }
+  const missing = await missingCredentials(state.definition);
+  if (missing.length) {
+    $('runMsg').className = 'errmsg';
+    $('runMsg').textContent = `Bu akış şu kimlik bilgilerine ihtiyaç duyuyor ama kayıtlı değil: ${missing.join(', ')}. Üstteki 🔑 Kimlik bilgileri'nden bu adla ekleyin (ya da düzenleyicide düğümün sağlayıcısını değiştirin).`;
     return;
   }
   $('runBtn').disabled = true;
@@ -472,6 +491,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   for (const b of document.querySelectorAll('.tab')) b.addEventListener('click', () => showTab(b.dataset.tab));
   $('runBtn').addEventListener('click', run);
   $('useExample').addEventListener('click', () => { $('input').value = $('inputExample').value; $('input').focus(); });
+  $('pickFile').addEventListener('click', () => $('fileInput').click());
+  $('fileInput').addEventListener('change', async () => {
+    const file = $('fileInput').files?.[0];
+    $('fileInput').value = '';
+    if (!file) return;
+    const msg = (t, cls = 'muted') => { $('runMsg').className = cls; $('runMsg').textContent = t; };
+    try {
+      let payload;
+      try { payload = JSON.parse($('input').value || '{}'); } catch { throw new Error('Önce girdi kutusundaki JSON\'u düzeltin.'); }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) payload = {};
+      const { ref, key } = await window.OtonomFiles.upload(file, state.definition, payload, msg);
+      payload[key] = ref;
+      $('input').value = JSON.stringify(payload, null, 2);
+      msg(`📎 "${file.name}" yüklendi ve "${key}" alanına eklendi. Şimdi ▶ Çalıştır'a basın.`, 'okmsg');
+    } catch (e) {
+      msg(`Dosya yüklenemedi: ${e.message}`, 'errmsg');
+    }
+  });
   $('validateBtn').addEventListener('click', () => validateJson($('editor').value, $('editIssues'), $('editMsg')));
   $('saveBtn').addEventListener('click', saveVersion);
   $('approvalsBtn').addEventListener('click', openApprovals);

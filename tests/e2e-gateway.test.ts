@@ -9,7 +9,7 @@ import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { apiTokens, createPool, Engine, jobIdFor, PgAuditSink, PgCredentialStore, runMigrations, type BullJobQueue, type JobPayload, type JobQueue } from '@otonom/orchestrator';
+import { apiTokens, createPool, Engine, jobIdFor, PgAuditSink, PgCredentialStore, PgFileStore, runMigrations, type BullJobQueue, type JobPayload, type JobQueue } from '@otonom/orchestrator';
 import { SandboxClient } from '@otonom/sandbox-protocol';
 import { createLogger, newId, sha256 } from '@otonom/shared';
 import { CredentialVault, Keyring } from '@otonom/vault';
@@ -112,6 +112,7 @@ describe.skipIf(!DB)('api gateway (HTTP)', () => {
         llm: { complete: async () => ({ content: '{}', model: 'none' }) },
         vault,
         egress: { allowlist: [], allowPrivateNetworks: false, maxResponseBytes: 1000 },
+        files: new PgFileStore(pool),
         describeSubworkflows: async () => [],
         logger,
       },
@@ -129,6 +130,7 @@ describe.skipIf(!DB)('api gateway (HTTP)', () => {
         trustProxy: false,
         publicBaseUrl: 'http://localhost:8080',
         bodyLimitBytes: 1_048_576,
+        fileRetentionDays: 7,
         signatureToleranceSeconds: 300,
         rateLimit: { windowMs: 60_000, perIp: 10_000, perToken: 10_000, perWebhook: 10_000 },
       },
@@ -201,6 +203,25 @@ describe.skipIf(!DB)('api gateway (HTTP)', () => {
 
     const detail = await app.inject({ method: 'GET', url: `/v1/executions/${first.json().execution_id}`, headers: auth(viewer) });
     expect(detail.json().node_runs[0]).toMatchObject({ node_id: 'echo', status: 'COMPLETED' });
+  });
+
+  it('stores uploaded PDFs/images and returns a dosya:// reference', async () => {
+    const pdf = Buffer.from('%PDF-1.4\n% test\n').toString('base64');
+    const denied = await app.inject({ method: 'POST', url: '/v1/files', headers: auth(viewer), payload: { name: 'a.pdf', data_base64: pdf } });
+    expect(denied.statusCode).toBe(403);
+    const ok = await app.inject({ method: 'POST', url: '/v1/files', headers: auth(admin), payload: { name: 'C:\\Users\\x\\Fatura Kasım.pdf', data_base64: `data:application/pdf;base64,${pdf}` } });
+    expect(ok.statusCode).toBe(201);
+    const file = ok.json().file as { id: string; name: string; mime: string; ref: string };
+    expect(file.name).toBe('Fatura Kasım.pdf');
+    expect(file.mime).toBe('application/pdf');
+    expect(file.ref).toBe(`dosya://${file.id}/${encodeURIComponent('Fatura Kasım.pdf')}`);
+    const stored = await new PgFileStore(pool).get(file.id);
+    expect(stored?.content.toString('latin1').startsWith('%PDF-')).toBe(true);
+    // Anything that is not a PDF or a supported image is refused, whatever its name says.
+    const exe = await app.inject({ method: 'POST', url: '/v1/files', headers: auth(admin), payload: { name: 'x.pdf', data_base64: Buffer.from('MZ\x90\x00binary').toString('base64') } });
+    expect(exe.statusCode).toBe(415);
+    const junk = await app.inject({ method: 'POST', url: '/v1/files', headers: auth(admin), payload: { name: 'x.pdf', data_base64: 'not base64!!' } });
+    expect(junk.statusCode).toBe(400);
   });
 
   it('drives a human approval over HTTP', async () => {

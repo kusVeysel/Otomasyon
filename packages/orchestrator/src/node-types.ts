@@ -270,7 +270,8 @@ const base64Limit = (bytes: number): number => Math.ceil((bytes * 4) / 3) + 1_02
 
 export const PdfTextParamsSchema = z
   .object({
-    url: z.string().max(8_192).optional(),
+    // A web address, a dosya:// reference to an uploaded file, or a data: URL.
+    url: z.string().max(base64Limit(PDF_MAX_BYTES)).optional(),
     data_base64: z.string().max(base64Limit(PDF_MAX_BYTES)).optional(),
     max_pages: z.number().int().min(1).max(500).default(50),
     max_chars: z.number().int().min(100).max(500_000).default(50_000),
@@ -293,7 +294,7 @@ export const ImageAnalyzeParamsSchema = z
   .object({
     provider: z.enum(LLM_PROVIDERS),
     model: z.string().min(1).max(200).optional(),
-    image_url: z.string().max(8_192).optional(),
+    image_url: z.string().max(base64Limit(IMAGE_MAX_BYTES)).optional(),
     image_base64: z.string().max(base64Limit(IMAGE_MAX_BYTES)).optional(),
     system: z.string().max(200_000).optional(),
     prompt: z.string().min(1, 'prompt is empty after expression resolution').max(100_000),

@@ -3,6 +3,7 @@ import { collectTemplates, resolveDeep, type EvaluationScope, type ExprValue } f
 import type { SandboxClient } from '@otonom/sandbox-protocol';
 import { EngineError, isPlainObject, type ErrorInfo, type Logger, type Redactor } from '@otonom/shared';
 import type { CredentialVault } from '@otonom/vault';
+import type { FileStore } from './files.js';
 import type { EgressPolicy } from './http-client.js';
 import type { ExecutionRow, NodeRunRow } from './repository.js';
 import type { NodeDefinition } from './workflow-schema.js';
@@ -12,6 +13,8 @@ export interface ExecutorServices {
   llm: LlmClient;
   vault: CredentialVault;
   egress: EgressPolicy;
+  /** Files uploaded from the UI, referenced as dosya://<id>/<name>. */
+  files: FileStore;
   describeSubworkflows(ids: string[]): Promise<SubworkflowDescriptor[]>;
   logger: Logger;
 }

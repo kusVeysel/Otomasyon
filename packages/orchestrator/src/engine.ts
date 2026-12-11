@@ -435,7 +435,9 @@ export class Engine {
         case 'error': {
           const stillActive = !TERMINAL_EXECUTION.has(exec.status) && (exec.status !== 'COMPENSATING' || run.phase === 'compensation');
           if (stillActive && shouldRetry(result.error, run.attempt, node.retry)) {
-            const delay = computeBackoffMs(node.retry, run.attempt);
+            // A provider's Retry-After hint (details.retry_after_ms, e.g. Gemini "high demand") wins over a shorter backoff.
+            const hinted = Number((result.error.details as { retry_after_ms?: unknown } | undefined)?.retry_after_ms);
+            const delay = Math.max(computeBackoffMs(node.retry, run.attempt), Number.isFinite(hinted) && hinted > 0 ? Math.min(hinted, node.retry.max_delay_ms) : 0);
             await nodeRuns.update(client, run.id, { status: 'RETRYING', error: result.error, input: result.input, next_attempt_at: new Date(Date.now() + delay), ...agentState });
             await this.updateActiveStatus(client, exec);
             post.push(async () => {

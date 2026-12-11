@@ -20,6 +20,8 @@ const PORT = Number(process.env.UI_PORT ?? 3000);
 const HOST = process.env.UI_HOST ?? '127.0.0.1';
 const GATEWAY = (process.env.GATEWAY_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
 const MAX_BODY = 2 * 1024 * 1024;
+// 📎 Dosya seç: PDF en fazla 25 MB, base64 ile ~34 MB.
+const MAX_UPLOAD_BODY = 35 * 1024 * 1024;
 
 async function readEnvToken() {
   if (process.env.OTONOM_TOKEN) return process.env.OTONOM_TOKEN;
@@ -41,6 +43,7 @@ const STATIC = {
   '/nodes.js': ['nodes.js', 'text/javascript; charset=utf-8'],
   '/node-docs.js': ['node-docs.js', 'text/javascript; charset=utf-8'],
   '/credentials.js': ['credentials.js', 'text/javascript; charset=utf-8'],
+  '/files.js': ['files.js', 'text/javascript; charset=utf-8'],
   '/editor.js': ['editor.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
@@ -58,13 +61,13 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.end(body);
 }
 
-function readBody(req) {
+function readBody(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) {
+      if (size > limit) {
         reject(new Error('body too large'));
         req.destroy();
         return;
@@ -92,7 +95,7 @@ const server = http.createServer(async (req, res) => {
       if (req.headers['x-otonom-ui'] !== '1') return send(res, 403, JSON.stringify({ error: { message: 'Missing x-otonom-ui header' } }));
       if (!['GET', 'POST', 'PUT', 'DELETE'].includes(req.method ?? '')) return send(res, 405, JSON.stringify({ error: { message: 'Method not allowed' } }));
 
-      const body = req.method === 'GET' ? undefined : await readBody(req);
+      const body = req.method === 'GET' ? undefined : await readBody(req, url.pathname === '/api/v1/files' ? MAX_UPLOAD_BODY : MAX_BODY);
       const target = `${GATEWAY}${url.pathname.slice(4)}${url.search}`;
       // Her "Çalıştır" tıklaması benzersiz bir anahtar gönderir; iletilmezse gateway anahtarı girdiden
       // türetir ve aynı girdiyle yeni çalıştırma yerine eskisinin sonucunu döndürür.

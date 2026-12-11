@@ -8,6 +8,7 @@
   <script src="/nodes.js" defer></script>
   <script src="/node-docs.js" defer></script>
   <script src="/credentials.js" defer></script>
+  <script src="/files.js" defer></script>
   <script src="/editor.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
@@ -90,7 +91,9 @@
         <div id="tab-run" class="tabpane">
           <div class="io2">
             <div class="io2col">
-              <label class="lbl">Girdi (JSON) — <span class="muted">akış bunu <code>$trigger</code> olarak görür</span></label>
+              <label class="lbl">Girdi (JSON) — <span class="muted">akış bunu <code>$trigger</code> olarak görür</span>
+                <button id="pickFile" class="ghost small" title="Bilgisayarınızdan bir PDF ya da fotoğraf seçin; girdideki ilgili alana eklenir">📎 Dosya seç</button>
+                <input id="fileInput" type="file" accept=".pdf,application/pdf,image/png,image/jpeg,image/gif,image/webp" hidden></label>
               <textarea id="input" rows="12" spellcheck="false"></textarea>
             </div>
             <div class="io2col">

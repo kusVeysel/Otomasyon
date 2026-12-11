@@ -11,6 +11,8 @@ export interface GatewayConfig {
   trustProxy: boolean;
   publicBaseUrl: string;
   bodyLimitBytes: number;
+  /** Days an uploaded file (📎 Dosya seç) stays usable before it is deleted. */
+  fileRetentionDays: number;
   signatureToleranceSeconds: number;
   rateLimit: { windowMs: number; perIp: number; perToken: number; perWebhook: number };
 }
@@ -35,6 +37,7 @@ export function loadGatewayConfig(): GatewayConfig {
     trustProxy: envBool('TRUST_PROXY', false),
     publicBaseUrl: envString('PUBLIC_BASE_URL', `http://localhost:${port}`),
     bodyLimitBytes: envInt('GATEWAY_BODY_LIMIT_BYTES', 1_048_576, { min: 1_024, max: 16 * 1_048_576 }),
+    fileRetentionDays: envInt('FILE_RETENTION_DAYS', 7, { min: 1, max: 365 }),
     signatureToleranceSeconds: envInt('WEBHOOK_SIGNATURE_TOLERANCE_S', 300, { min: 30, max: 3_600 }),
     rateLimit: {
       windowMs: envInt('RATE_LIMIT_WINDOW_MS', 60_000, { min: 1_000 }),

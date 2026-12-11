@@ -3,7 +3,13 @@ import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import type { CompletionRequest, LlmClient } from '@otonom/agent-runtime';
 import {
+  cleanFileName,
   decodeBase64Input,
+  fileRef,
+  parseFileRef,
+  retryAfterMs,
+  sniffUpload,
+  type FileStore,
   runExecutor,
   sniffImage,
   validateWorkflow,
@@ -20,7 +26,7 @@ const noLlm: LlmClient = { complete: () => Promise.reject(new Error('the local L
 function makeCtx(
   type: NodeType,
   params: Record<string, unknown>,
-  opts: { secrets?: Record<string, unknown>; egress?: EgressPolicy; llm?: LlmClient } = {},
+  opts: { secrets?: Record<string, unknown>; egress?: EgressPolicy; llm?: LlmClient; files?: Record<string, { name: string; content: Buffer }> } = {},
 ): NodeExecutionContext {
   const secrets = opts.secrets ?? {};
   return {
@@ -37,6 +43,12 @@ function makeCtx(
       llm: opts.llm ?? noLlm,
       vault: { resolve: (name: string) => (name in secrets ? Promise.resolve(secrets[name]) : Promise.reject(new Error(`unknown secret ${name}`))) },
       egress: opts.egress ?? LOCAL,
+      files: {
+        get: (id: string) => {
+          const f = opts.files?.[id];
+          return Promise.resolve(f ? { id, name: f.name, mime: 'application/pdf', size_bytes: f.content.length, sha256: '', expires_at: new Date(), content: f.content } : null);
+        },
+      } satisfies FileStore,
       describeSubworkflows: () => Promise.resolve([]),
       logger: createLogger({ service: 'test', level: 'error', sink: () => undefined }),
     },
@@ -249,5 +261,68 @@ describe('image_analyze', () => {
     // The prompt may be left empty: the node then describes the image (default question).
     const noPrompt = validateWorkflow({ name: 't', trigger: { type: 'manual' }, nodes: [{ id: 'g', type: 'image_analyze', depends_on: ['$trigger'], params: { provider: 'local', image_url: '{{ $trigger.gorsel_adresi }}' } }] });
     expect(noPrompt.ok ? [] : noPrompt.issues.map((i) => i.message)).toEqual([]);
+  });
+});
+
+describe('uploaded files (📎 Dosya seç)', () => {
+  const ID = '11111111-2222-4333-8444-555555555555';
+
+  it('parses dosya:// references and sniffs upload types', () => {
+    expect(parseFileRef(fileRef(ID, 'Fatura Kasım.pdf'))).toBe(ID);
+    expect(parseFileRef(`dosya://${ID.toUpperCase()}`)).toBe(ID);
+    expect(parseFileRef('https://example.com/a.pdf')).toBeNull();
+    expect(parseFileRef('dosya://not-a-uuid/x.pdf')).toBeNull();
+    expect(sniffUpload(PNG_1PX)).toBe('image/png');
+    expect(sniffUpload(Buffer.from('%PDF-1.7\n'))).toBe('application/pdf');
+    expect(sniffUpload(Buffer.from('MZ\x90\x00 not allowed'))).toBeNull();
+    expect(cleanFileName('C:\\Users\\a\\İndirilenler\\fatura<1>.pdf')).toBe('fatura1.pdf');
+  });
+
+  it('pdf_text reads an uploaded file through its reference and keeps only the name in the run record', async () => {
+    const pdf = makePdf([['Yerel dosyadan okundu']], 'Yerel');
+    const ctx = makeCtx('pdf_text', { url: fileRef(ID, 'fatura.pdf') }, { files: { [ID]: { name: 'fatura.pdf', content: pdf } } });
+    const out = await runExecutor('pdf_text', ctx);
+    expect(out.kind).toBe('ok');
+    const payload = (out as { payload: { text: string; source: string } }).payload;
+    expect((out as { input: Record<string, unknown> }).input.url).toBe(fileRef(ID, 'fatura.pdf'));
+    expect(payload.text).toContain('Yerel dosyadan okundu');
+    expect(payload.source).toBe('dosya:fatura.pdf');
+  });
+
+  it('explains expired uploads and computer paths', async () => {
+    await expectError(runExecutor('pdf_text', makeCtx('pdf_text', { url: fileRef(ID, 'x.pdf') })), /not found or has expired/);
+    for (const p of ['~/veysel/İndirilenler/İzmir.png', 'C:\\Users\\v\\a.pdf', '/home/v/a.pdf', 'file:///C:/a.pdf']) {
+      await expectError(runExecutor('image_analyze', makeCtx('image_analyze', { provider: 'local', image_url: p, prompt: 'x' })), /path on your computer.*Dosya seç/);
+    }
+  });
+
+  it('image_analyze accepts a data: URL in image_url and does not persist it', async () => {
+    let sent: CompletionRequest | undefined;
+    const llm: LlmClient = { complete: (req) => { sent = req; return Promise.resolve({ content: 'bir nokta', model: 'gemma3:4b' }); } };
+    const ctx = makeCtx('image_analyze', { provider: 'local', image_url: `data:image/png;base64,${PNG_1PX.toString('base64')}`, prompt: 'ne var?' }, { llm });
+    const out = await runExecutor('image_analyze', ctx);
+    expect(out.kind).toBe('ok');
+    expect(sent?.messages.at(-1)?.images?.[0]?.mime).toBe('image/png');
+    expect(String((out as { input: Record<string, unknown> }).input.image_url)).toMatch(/^<base64, ~\d+ KB>$/);
+  });
+});
+
+describe('image_analyze JSON output', () => {
+  it('unwraps a one-element list around the requested object', async () => {
+    const llm: LlmClient = { complete: () => Promise.resolve({ content: '[{"baslik": "Karınca", "etiketler": ["böcek"]}]', model: 'gemma3:4b' }) };
+    const r = await runExecutor('image_analyze', makeCtx('image_analyze', { provider: 'local', image_base64: PNG_1PX.toString('base64'), prompt: 'JSON ver', json: true }, { llm }));
+    expect(r.kind).toBe('ok');
+    expect((r as { payload: { json: unknown } }).payload.json).toEqual({ baslik: 'Karınca', etiketler: ['böcek'] });
+  });
+});
+
+describe('provider overload handling', () => {
+  it('turns Retry-After into a retry delay, defaulting to 15 s', () => {
+    expect(retryAfterMs(undefined)).toBe(15_000);
+    expect(retryAfterMs('7')).toBe(7_000);
+    expect(retryAfterMs('100000')).toBe(300_000);
+    expect(retryAfterMs('garbage')).toBe(15_000);
+    const inTen = new Date(Date.now() + 10_000).toUTCString();
+    expect(retryAfterMs(inTen)).toBeGreaterThan(8_000);
   });
 });

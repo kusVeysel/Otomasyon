@@ -11,7 +11,7 @@ import {
 } from './executor-context.js';
 import { httpStatusError, safeHttpRequest } from './http-client.js';
 import type { ChatImage } from '@otonom/agent-runtime';
-import { decodeBase64Input, describeBinaryParams } from './document-nodes.js';
+import { decodeBase64Input, describeBinaryParams, loadBinary } from './document-nodes.js';
 import {
   EmailSendParamsSchema,
   IMAGE_MAX_BYTES,
@@ -22,7 +22,6 @@ import {
   type LlmProvider,
 } from './node-types.js';
 import { sendMail } from './smtp-client.js';
-import { fetchBinary } from './utility-nodes.js';
 
 /**
  * Integration nodes: hosted LLMs (OpenAI, Gemini, Claude), the local LLM, Gmail (SMTP) and
@@ -90,6 +89,20 @@ function providerErrorMessage(body: string): string {
   }
 }
 
+/**
+ * How long to wait before retrying an overloaded (503) or rate-limited (429) provider: its Retry-After header
+ * (seconds or an HTTP date), else 15 s. A 1-2 s retry right after "high demand" almost always fails again.
+ */
+export function retryAfterMs(header: string | undefined, fallbackMs = 15_000): number {
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs) && secs >= 0) return Math.min(Math.round(secs * 1000), 300_000);
+    const at = Date.parse(header);
+    if (Number.isFinite(at)) return Math.min(Math.max(at - Date.now(), 0), 300_000);
+  }
+  return fallbackMs;
+}
+
 /** POSTs JSON through the egress policy and returns the parsed JSON response. */
 async function postJson(ctx: NodeExecutionContext, what: string, url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
   const payload = Buffer.from(JSON.stringify(body), 'utf8');
@@ -103,7 +116,7 @@ async function postJson(ctx: NodeExecutionContext, what: string, url: string, he
     const classified = httpStatusError(res.status, undefined, '');
     throw new EngineError('UPSTREAM_HTTP_ERROR', `${what} responded with HTTP ${res.status}${detail ? `: ${detail}` : ''}`, {
       retryable: classified?.retryable ?? false,
-      details: { status: res.status },
+      details: { status: res.status, ...(res.status === 429 || res.status === 503 ? { retry_after_ms: retryAfterMs(res.headers['retry-after']) } : {}) },
     });
   }
   try {
@@ -182,9 +195,44 @@ async function callOpenAI(ctx: NodeExecutionContext, cred: unknown, c: LlmCall):
   return { text: msg.content, model: j.model ?? model, input_tokens: j.usage?.prompt_tokens ?? null, output_tokens: j.usage?.completion_tokens ?? null };
 }
 
+/**
+ * When no model is chosen and Gemini answers "high demand" (503) or a per-model rate/quota limit (429), the
+ * call moves on to lighter models instead of failing the node. An explicitly chosen model is respected.
+ */
+// Only rolling aliases: fixed versions (e.g. gemini-2.5-flash) get retired for new keys (404).
+export const GEMINI_FALLBACK_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'] as const;
+/**
+ * Default for images: the lite model answered in ~10 s where flash took 30-70 s under load, and it still
+ * transcribes screenshot text correctly.
+ */
+export const GEMINI_VISION_MODEL = 'gemini-flash-lite-latest';
+
+function isGeminiBusy(err: unknown): boolean {
+  if (!(err instanceof EngineError)) return false;
+  const status = (err.details as { status?: unknown } | undefined)?.status;
+  return status === 503 || status === 429;
+}
+
 async function callGemini(ctx: NodeExecutionContext, cred: unknown, c: LlmCall): Promise<LlmReply> {
+  const first = (c.model ?? (c.images?.length ? GEMINI_VISION_MODEL : DEFAULT_MODELS.gemini)).replace(/^models\//, '');
+  const models = c.model ? [first] : [first, ...GEMINI_FALLBACK_MODELS.filter((m) => m !== first)];
+  let busy: unknown;
+  for (const [i, model] of models.entries()) {
+    try {
+      return await callGeminiModel(ctx, cred, c, model);
+    } catch (err) {
+      // The first (requested) model's own errors are final; a fallback failing for another reason (e.g. the
+      // alias is unavailable for this key) must not hide the retryable "busy" error.
+      if (!isGeminiBusy(err) && i === 0) throw err;
+      busy ??= err;
+      if (i < models.length - 1) ctx.services.logger.warn('gemini model busy; trying a lighter model', { node_id: ctx.node.id, model, next: models[i + 1] });
+    }
+  }
+  throw busy;
+}
+
+async function callGeminiModel(ctx: NodeExecutionContext, cred: unknown, c: LlmCall, model: string): Promise<LlmReply> {
   const key = apiKeyOf(cred, 'Gemini');
-  const model = (c.model ?? DEFAULT_MODELS.gemini).replace(/^models\//, '');
   const parts: Record<string, unknown>[] = [...(c.images ?? []).map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } })), { text: c.prompt }];
   const body: Record<string, unknown> = { contents: [{ role: 'user', parts }] };
   if (c.system) body.systemInstruction = { parts: [{ text: c.system }] };
@@ -330,7 +378,7 @@ export function sniffImage(bytes: Buffer): string {
 }
 
 export const imageAnalyze: NodeExecutor = async (ctx): Promise<ExecutorResult> => {
-  const input = describeBinaryParams(persistableParams(ctx, NODE_TYPE_SPECS.image_analyze.secretParamKeys, []), ['image_base64']);
+  const input = describeBinaryParams(persistableParams(ctx, NODE_TYPE_SPECS.image_analyze.secretParamKeys, []), ['image_base64'], ['image_url']);
   const p = publicParams(ctx);
   const params = parseOrThrow(
     ImageAnalyzeParamsSchema,
@@ -353,10 +401,7 @@ export const imageAnalyze: NodeExecutor = async (ctx): Promise<ExecutorResult> =
     bytes = decodeBase64Input(params.image_base64, 'image_base64', IMAGE_MAX_BYTES).bytes;
     source = 'base64';
   } else if (params.image_url) {
-    const doc = await fetchBinary(ctx, params.image_url, 'image/png,image/jpeg,image/webp,image/gif;q=0.9,*/*;q=0.5', IMAGE_MAX_BYTES);
-    if (doc.body.length > IMAGE_MAX_BYTES) throw new EngineError('VALIDATION_FAILED', `The image is larger than ${IMAGE_MAX_BYTES / 1024 / 1024} MB`);
-    bytes = doc.body;
-    source = doc.url;
+    ({ bytes, source } = await loadBinary(ctx, params.image_url, { accept: 'image/png,image/jpeg,image/webp,image/gif;q=0.9,*/*;q=0.5', maxBytes: IMAGE_MAX_BYTES, field: 'image_url' }));
   } else {
     throw new EngineError('VALIDATION_FAILED', 'Give the image as image_url or image_base64');
   }
@@ -383,7 +428,10 @@ export const imageAnalyze: NodeExecutor = async (ctx): Promise<ExecutorResult> =
     }
     throw err;
   }
-  const json = params.json ? parseModelJson(reply.text) : null;
+  // One image → one object: models sometimes wrap the requested object in a one-element list ([{…}]),
+  // which would leave {{ $nodes.x.data.payload.json.field }} empty downstream.
+  let json = params.json ? parseModelJson(reply.text) : null;
+  if (Array.isArray(json) && json.length === 1 && isPlainObject(json[0])) json = json[0];
   return {
     kind: 'ok',
     payload: ctx.redactor.redact({

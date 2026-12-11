@@ -1,5 +1,6 @@
 import { EngineError } from '@otonom/shared';
 import { applyOverrides, parseOrThrow, persistableParams, resolvePublic, type ExecutorResult, type NodeExecutionContext, type NodeExecutor } from './executor-context.js';
+import { parseFileRef } from './files.js';
 import { PDF_MAX_BYTES, PdfTextParamsSchema } from './node-types.js';
 import { fetchBinary } from './utility-nodes.js';
 
@@ -44,14 +45,51 @@ export function decodeBase64Input(raw: string, field: string, maxBytes: number):
   return { bytes, mime };
 }
 
-/** Persisted input must not carry the (large, possibly personal) document itself. */
-export function describeBinaryParams(input: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+/**
+ * Persisted input must not carry the (large, possibly personal) document itself. `keys` always hold
+ * base64; `urlKeys` are only replaced when they carry a data: URL (web addresses and dosya:// stay).
+ */
+export function describeBinaryParams(input: Record<string, unknown>, keys: readonly string[], urlKeys: readonly string[] = []): Record<string, unknown> {
   const out = { ...input };
+  const describe = (v: string): string => `<base64, ~${Math.round((v.length * 3) / 4 / 1024)} KB>`;
   for (const k of keys) {
     const v = out[k];
-    if (typeof v === 'string' && v.length > 0) out[k] = `<base64, ~${Math.round((v.length * 3) / 4 / 1024)} KB>`;
+    if (typeof v === 'string' && v.length > 0) out[k] = describe(v);
+  }
+  for (const k of urlKeys) {
+    const v = out[k];
+    if (typeof v === 'string' && /^\s*data:/i.test(v)) out[k] = describe(v);
   }
   return out;
+}
+
+/**
+ * Loads a document from a dosya:// reference (uploaded in the UI), a data: URL or a web address
+ * (egress-checked). Returns the bytes and where they came from.
+ */
+export async function loadBinary(
+  ctx: NodeExecutionContext,
+  ref: string,
+  opts: { accept: string; maxBytes: number; field: string },
+): Promise<{ bytes: Buffer; source: string; name?: string | undefined }> {
+  const id = parseFileRef(ref);
+  if (id) {
+    const file = await ctx.services.files.get(id);
+    if (!file) {
+      throw new EngineError('VALIDATION_FAILED', `${opts.field}: the uploaded file was not found or has expired (uploads are kept for a limited time); pick the file again`);
+    }
+    if (file.content.length > opts.maxBytes) throw new EngineError('VALIDATION_FAILED', `${opts.field}: the file is larger than ${Math.round(opts.maxBytes / 1024 / 1024)} MB`);
+    return { bytes: file.content, source: `dosya:${file.name}`, name: file.name };
+  }
+  if (/^\s*data:/i.test(ref)) return { bytes: decodeBase64Input(ref, opts.field, opts.maxBytes).bytes, source: 'base64' };
+  if (/^\s*(?:[a-z]:[\\/]|[\\/~]|file:)/i.test(ref)) {
+    throw new EngineError(
+      'VALIDATION_FAILED',
+      `${opts.field}: "${ref.slice(0, 120)}" is a path on your computer; the server cannot read it. Use the "📎 Dosya seç" button to upload the file`,
+    );
+  }
+  const doc = await fetchBinary(ctx, ref, opts.accept, opts.maxBytes);
+  return { bytes: doc.body, source: doc.url };
 }
 
 const tidyPdfText = (s: string): string =>
@@ -66,7 +104,7 @@ const tidyPdfText = (s: string): string =>
 const isPasswordError = (err: unknown): boolean => err instanceof Error && (err.name === 'PasswordException' || /password/i.test(err.message));
 
 export const pdfText: NodeExecutor = async (ctx): Promise<ExecutorResult> => {
-  const input = describeBinaryParams(persistableParams(ctx, [], []), ['data_base64']);
+  const input = describeBinaryParams(persistableParams(ctx, [], []), ['data_base64'], ['url']);
   const p = resolvedParams(ctx);
   const params = parseOrThrow(
     PdfTextParamsSchema,
@@ -85,9 +123,7 @@ export const pdfText: NodeExecutor = async (ctx): Promise<ExecutorResult> => {
     bytes = decodeBase64Input(params.data_base64, 'data_base64', PDF_MAX_BYTES).bytes;
     source = 'base64';
   } else if (params.url) {
-    const doc = await fetchBinary(ctx, params.url, 'application/pdf,*/*;q=0.5', PDF_MAX_BYTES);
-    bytes = doc.body;
-    source = doc.url;
+    ({ bytes, source } = await loadBinary(ctx, params.url, { accept: 'application/pdf,*/*;q=0.5', maxBytes: PDF_MAX_BYTES, field: 'url' }));
   } else {
     throw new EngineError('VALIDATION_FAILED', 'Give the PDF as url or data_base64');
   }

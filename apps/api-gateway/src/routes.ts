@@ -5,8 +5,11 @@ import {
   assertValidWorkflow,
   Engine,
   executions,
+  FILE_MAX_BYTES,
+  fileRef,
   jobIdFor,
   nodeRuns,
+  PgFileStore,
   TERMINAL_EXECUTION,
   validateWorkflow,
   withTransaction,
@@ -226,6 +229,29 @@ export function registerRoutes(app: FastifyInstance, h: RouteHelpers): void {
     const { created, execution } = await deps.engine.createExecution({ workflowId: id, triggerType: 'manual', payload: body.payload, idempotencyKey: key, actor: `token:${req.principal?.name}`, traceId: req.traceId });
     return sendExecutionAck(reply, created, execution);
   });
+
+  // ===== Uploaded files ========================================================================
+  // The UI's "📎 Dosya seç" sends a PDF or image here (as base64 JSON, so the usual JSON parser,
+  // prototype-key guard and proxy checks apply). The answer is a dosya://<id>/<name> reference that
+  // goes into the trigger payload; only the worker's pdf_text / image_analyze nodes read the bytes.
+  app.post(
+    '/v1/files',
+    { preHandler: h.require('executions:write'), bodyLimit: Math.ceil((FILE_MAX_BYTES * 4) / 3) + 64 * 1024 },
+    async (req, reply) => {
+      const body = h.parse(
+        z.object({ name: z.string().min(1).max(500), data_base64: z.string().min(1).max(Math.ceil((FILE_MAX_BYTES * 4) / 3) + 8) }).strict(),
+        req.body ?? {},
+      );
+      const b64 = body.data_base64.replace(/^data:[^,]*;base64,/i, '').replace(/\s+/g, '');
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) throw new EngineError('VALIDATION_FAILED', 'data_base64 is not valid base64', { details: { status: 400 } });
+      const store = new PgFileStore(deps.pool);
+      await store.purgeExpired();
+      const file = await store.put({ name: body.name, content: Buffer.from(b64, 'base64'), createdBy: `token:${req.principal?.name}`, retentionDays: deps.config.fileRetentionDays });
+      await h.audit(req, 'file.upload', 'file', file.id, 'success');
+      reply.code(201);
+      return { file: { id: file.id, name: file.name, mime: file.mime, size_bytes: file.size_bytes, expires_at: file.expires_at, ref: fileRef(file.id, file.name) } };
+    },
+  );
 
   // ===== Executions ===========================================================================
   app.get('/v1/executions', { preHandler: h.require('executions:read') }, async (req) => {

@@ -10,6 +10,7 @@ export * from './http-client.js';
 export * from './executor-context.js';
 export * from './executors.js';
 export * from './document-nodes.js';
+export * from './files.js';
 export * from './integrations.js';
 export * from './smtp-client.js';
 export * from './tools.js';

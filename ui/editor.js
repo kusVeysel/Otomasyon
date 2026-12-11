@@ -941,6 +941,27 @@
           }, 'Webhook adresi ve anahtar oluştur') : null)
       : null;
     const isSched = ed.trigger.type === 'schedule';
+    // 📎 Dosya seç: PDF / fotoğrafı yükler, dönen dosya://… başvurusunu test verisindeki alana yazar.
+    const fileInput = H.el('input', { type: 'file', accept: '.pdf,application/pdf,image/png,image/jpeg,image/gif,image/webp', hidden: true });
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (!file) return;
+      try {
+        let payload;
+        try { payload = JSON.parse(ed.trigger.sample.trim() || '{}'); } catch { throw new Error('önce test verisindeki JSON hatasını düzeltin'); }
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) payload = {};
+        const def = { nodes: [...ed.nodes.values()].map((n) => ({ type: N.KINDS[n.kind]?.type, params: n.values })) };
+        const { ref, key } = await window.OtonomFiles.upload(file, def, payload, (t) => setStatus(t));
+        payload[key] = ref;
+        ed.trigger.sample = JSON.stringify(payload, null, 2);
+        markDirty();
+        renderProps();
+        setStatus(`📎 "${file.name}" yüklendi ve "${key}" alanına eklendi.`, 'okmsg');
+      } catch (err) {
+        setStatus(`Dosya yüklenemedi: ${err.message}`, 'errmsg');
+      }
+    });
     return [
       H.el('div', { class: 'ed-props-head' }, H.el('div', { class: 'ed-icon' }, isSched ? '⏰' : '▶'), H.el('div', {}, H.el('h3', {}, 'Tetikleyici'), H.el('div', { class: 'muted small' }, 'Akış buradan başlar.'))),
       H.el('div', { class: 'ed-field' }, H.el('label', { class: 'ed-label' }, 'Başlatma şekli'), type),
@@ -948,6 +969,7 @@
       H.el('div', { class: 'ed-field' },
         H.el('label', { class: 'ed-label' }, isSched ? 'Her çalıştırmada verilecek veri (JSON)' : 'Test verisi (JSON)'),
         sample,
+        H.el('div', {}, H.el('button', { class: 'ghost small', title: 'Bilgisayarınızdan bir PDF ya da fotoğraf seçin; test verisindeki ilgili alana eklenir', onclick: () => fileInput.click() }, '📎 Dosya seç'), fileInput),
         H.el('div', { class: 'ed-help' }, isSched
           ? 'Zamanlanmış her çalıştırma ve ▶ Çalıştır bu veriyle başlar. Düğümler alanları {{ $trigger.alan }} olarak okur.'
           : '▶ Çalıştır bu veriyle başlatır. Düğümler bu alanları {{ $trigger.alan }} olarak okur.'),

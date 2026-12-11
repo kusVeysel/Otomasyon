@@ -121,7 +121,7 @@
     gemini: {
       label: 'Gemini', sub: 'Google', category: 'ai', icon: 'GEM', color: '#4f7cff', type: 'llm_chat', fixed: { provider: 'gemini' }, idBase: 'gemini',
       desc: 'Google Gemini modelleriyle metin üretir.',
-      fields: [credField('gemini'), modelField(['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-pro'], 'gemini-flash-latest'), systemField, promptField, temperatureField, maxTokensField, jsonField],
+      fields: [credField('gemini'), modelField(['gemini-flash-latest', 'gemini-flash-lite-latest'], 'gemini-flash-latest'), systemField, promptField, temperatureField, maxTokensField, jsonField],
       outputs: LLM_OUTPUTS,
     },
     anthropic: {
@@ -241,7 +241,7 @@
       label: 'PDF\'den Metin', sub: 'Belgeyi oku', category: 'media', icon: 'PDF', color: '#dc2626', type: 'pdf_text', idBase: 'pdf',
       desc: 'Bir PDF\'in metnini çıkarır (fatura, sözleşme, rapor…). Özetlemek ya da bilgi çıkarmak için arkasına bir LLM düğümü bağlayın.',
       fields: [
-        { key: 'url', label: 'PDF adresi', type: 'text', expr: true, default: '{{ $trigger.pdf_adresi }}', placeholder: 'https://ornek.com/belge.pdf', help: 'https:// ile başlayan adres. Sitenin alan adı HTTP_EGRESS_ALLOWLIST listesinde olmalı. En fazla 25 MB.' },
+        { key: 'url', label: 'PDF (dosya ya da adres)', type: 'text', expr: true, default: '{{ $trigger.pdf_adresi }}', placeholder: 'https://ornek.com/belge.pdf', help: 'Bilgisayarınızdaki PDF için: çalıştırırken girdinin üstündeki 📎 Dosya seç düğmesini kullanın; alana dosya://… yazılır. İnternetteki PDF için https:// adresi (alan adı HTTP_EGRESS_ALLOWLIST listesinde olmalı). En fazla 25 MB.' },
         { key: 'data_base64', label: 'ya da PDF içeriği (base64)', type: 'textarea', rows: 2, expr: true, placeholder: '{{ $trigger.pdf_base64 }}', help: 'Adres yerine dosyanın kendisi (örn. webhook ile gelen). "data:application/pdf;base64,…" biçimi de olur.' },
         { key: 'max_pages', label: 'En fazla sayfa', type: 'number', min: 1, max: 500, step: 1, expr: true, placeholder: '50' },
         { key: 'max_chars', label: 'En fazla karakter', type: 'number', min: 100, max: 500000, step: 100, expr: true, placeholder: '50000', help: 'Yerel modeller için 6000–10000 yeterli; uzun metin modeli yavaşlatır.' },
@@ -266,14 +266,14 @@
           ],
         },
         { key: 'credential', label: 'Kimlik bilgisi', type: 'credential', credType: (v) => v.provider || 'gemini', required: true, showIf: (v) => (v.provider || 'gemini') !== 'local' },
-        { key: 'image_url', label: 'Görsel adresi', type: 'text', expr: true, default: '{{ $trigger.gorsel_adresi }}', placeholder: 'https://ornek.com/foto.jpg', help: 'PNG, JPEG, WebP ya da GIF; en fazla 5 MB. Alan adı HTTP_EGRESS_ALLOWLIST listesinde olmalı.' },
+        { key: 'image_url', label: 'Görsel (dosya ya da adres)', type: 'text', expr: true, default: '{{ $trigger.gorsel_adresi }}', placeholder: 'https://ornek.com/foto.jpg', help: 'Bilgisayarınızdaki fotoğraf için: çalıştırırken girdinin üstündeki 📎 Dosya seç düğmesini kullanın; alana dosya://… yazılır. İnternetteki görsel için https:// adresi (alan adı HTTP_EGRESS_ALLOWLIST listesinde olmalı). PNG, JPEG, WebP ya da GIF; en fazla 5 MB.' },
         { key: 'image_base64', label: 'ya da görsel içeriği (base64)', type: 'textarea', rows: 2, expr: true, placeholder: '{{ $trigger.gorsel_base64 }}', help: '"data:image/png;base64,…" biçimi de olur.' },
         {
           key: 'prompt', label: 'Ne sorulsun?', type: 'textarea', rows: 4, expr: true,
           placeholder: 'Boş bırakılırsa: "Bu görselde ne var? Türkçe ve ayrıntılı anlat. Görselde yazı varsa aynen aktar."',
           help: 'Örn: "Bu fişteki mağaza adını, tarihi ve toplam tutarı JSON olarak ver: {magaza, tarih, toplam}" (+ JSON seçeneğini açın).',
         },
-        { key: 'model', label: 'Model', type: 'text', suggestions: ['gemini-flash-latest', 'gpt-5-mini', 'claude-sonnet-5-5', 'gemma3:4b', 'qwen2.5vl:7b', 'llava:7b'], placeholder: 'varsayılan (yerelde gemma3:4b)', help: 'Yerel model görsel destekli olmalı: ollama pull gemma3:4b (~3 GB).' },
+        { key: 'model', label: 'Model', type: 'text', suggestions: ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gpt-5-mini', 'claude-sonnet-5-5', 'gemma3:4b', 'qwen2.5vl:7b', 'llava:7b'], placeholder: 'varsayılan (Gemini: flash-lite, yerelde gemma3:4b)', help: 'Yerel model görsel destekli olmalı: ollama pull gemma3:4b (~3 GB).' },
         systemField,
         { ...temperatureField, showIf: (v) => v.provider !== 'anthropic' },
         maxTokensField,

@@ -212,7 +212,7 @@ Tüm uç noktalar:
 | `POST /v1/webhooks/:workflowId` | HMAC imzası (`X-Signature: sha256=…`, `X-Timestamp`) |
 | `POST /v1/workflows`, `PUT /v1/workflows/:id`, `POST /v1/workflows/validate`, `…/enable`, `…/disable` | `workflows:write` |
 | `GET /v1/workflows[/:id]` | `workflows:read` |
-| `POST /v1/workflows/:id/executions`, `POST /v1/executions/:id/cancel` | `executions:write` |
+| `POST /v1/workflows/:id/executions`, `POST /v1/executions/:id/cancel`, `POST /v1/files` | `executions:write` |
 | `GET /v1/executions[/:id]` | `executions:read` |
 | `GET /v1/approvals[/:id]`, `POST /v1/approvals/:id/token`, `POST /v1/approvals/:id/decision` | `approvals:*` |
 | `GET/PUT/DELETE /v1/credentials[/:name]`, `POST /v1/credentials/rotate`, `POST /v1/workflows/:id/webhook-secret` | `credentials:manage` |
@@ -237,13 +237,23 @@ Roller: `admin`, `editor`, `operator`, `approver`, `viewer`.
 | `condition` | worker | — | `value` `operator` `compare` → `{ passed, failed, value }`. Operatörler: `equals`, `not_equals`, `contains`, `not_contains`, `starts_with`, `ends_with`, `gt`, `gte`, `lt`, `lte`, `is_empty`, `is_not_empty`, `is_true`, `is_false`. Sayılar sayı olarak, metinler büyük/küçük harf duyarsız karşılaştırılır. Dallar `run_if: "{{ $nodes.k.data.payload.passed }}"` / `failed` ile kurulur (editör bunu Evet/Hayır çıkışlarıyla kendisi yazar) |
 | `web_page` | worker (egress korumalı) | — | Sayfayı indirir (en çok 5 yönlendirme, her biri allowlist'e tabi), menü/dil listesi/dipnot gibi kısımları atıp `{ title, text, url, length, truncated }` verir. `max_chars` varsayılan 20000 |
 | `rss_read` | worker (egress korumalı) | — | RSS 2.0 / Atom okur → `{ title, count, items: [{ title, link, date, summary }], text }`; `text` LLM'e verilmeye hazır numaralı listedir |
-| `pdf_text` | worker (egress korumalı) | — | `url` ya da `data_base64` (en fazla 25 MB) → `{ text, title, pages, total_pages, length, truncated, has_text, source }`. pdf.js'in `eval` içermeyen sürümüyle (unpdf) yalnızca metin katmanını okur; taranmış PDF'te `has_text: false`. `max_pages` (50), `max_chars` (50000). Belge çalıştırma kaydına yazılmaz |
-| `image_analyze` | worker (egress korumalı) | `credential` (yerel hariç) | `provider` (`gemini`, `openai`, `anthropic`, `local`), `image_url` ya da `image_base64` (PNG/JPEG/WebP/GIF, en fazla 5 MB), `prompt` (boşsa görseli anlatır ve yazısını aktarır), `json` → `{ text, json, model, provider, usage, image: { mime, bytes, source } }`. Yerelde varsayılan model `gemma3:4b` (`ollama pull gemma3:4b`) |
+| `pdf_text` | worker (egress korumalı) | — | `url` (https adresi, `dosya://…` başvurusu ya da `data:` URL) ya da `data_base64` (en fazla 25 MB) → `{ text, title, pages, total_pages, length, truncated, has_text, source }`. pdf.js'in `eval` içermeyen sürümüyle (unpdf) yalnızca metin katmanını okur; taranmış PDF'te `has_text: false`. `max_pages` (50), `max_chars` (50000). Belge çalıştırma kaydına yazılmaz |
+| `image_analyze` | worker (egress korumalı) | `credential` (yerel hariç) | `provider` (`gemini`, `openai`, `anthropic`, `local`), `image_url` (https, `dosya://…` ya da `data:` URL) ya da `image_base64` (PNG/JPEG/WebP/GIF, en fazla 5 MB), `prompt` (boşsa görseli anlatır ve yazısını aktarır), `json` → `{ text, json, model, provider, usage, image: { mime, bytes, source } }`. Varsayılan model Gemini'de `gemini-flash-lite-latest` (hızlı), yerelde `gemma3:4b` (`ollama pull gemma3:4b`). Model seçilmemişse Gemini yoğunken (503/429) otomatik olarak diğer Gemini modeline geçilir; 503/429'da tekrar deneme en az `Retry-After` (yoksa 15 sn) bekler |
 | `datetime` | worker | — | Şimdiki zaman (`add_days`, `add_hours` ile kaydırılabilir) → `date` (10.12.2026), `time`, `text` (10 Aralık 2026 Perşembe, 08:00), `weekday`, `month_name`, `iso`, `unix`… |
 
 Ortak alanlar: `depends_on` (giriş düğümleri için `"$trigger"`), `run_if`, `retry`, `on_error`
 (`stop` / `continue` / `fallback_node`), `fallback_node_id`, `compensation_node_id`,
 `compensation_input_map`, `timeout_ms`, `output_schema`.
+
+### Yüklenen dosyalar (`POST /v1/files`)
+
+Arayüzdeki **📎 Dosya seç**, dosyayı `{ "name": "…", "data_base64": "…" }` olarak `POST /v1/files`'a gönderir
+(en fazla 25 MB). Tür, dosya adına değil ilk baytlara bakılarak belirlenir; yalnızca PDF, PNG, JPEG, GIF ve WebP kabul
+edilir. Yanıttaki `ref` (`dosya://<id>/<ad>`) girdi JSON'una yazılır. Çalıştırma kayıtlarında, kuyrukta ve
+tetikleyici verisinde yalnızca bu kısa başvuru bulunur; dosyanın kendisini yalnızca worker'daki `pdf_text` ve
+`image_analyze` düğümleri okur. Dosyalar `uploaded_files` tablosunda `FILE_RETENTION_DAYS` (varsayılan 7) gün tutulur;
+süresi dolanlar bir sonraki yüklemede silinir. Bilgisayar yolları (`C:\…`, `~/…`, `file:`) açık bir hata mesajıyla
+reddedilir.
 
 ## Bilinçli tasarım kararları
 
