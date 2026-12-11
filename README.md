@@ -23,6 +23,8 @@ Farkı, her şeyin yerelde (local-first) ve sıfır güven (zero-trust) ilkesiyl
   dışarı çıkmaz. Araç kullanabilen **otonom ajan** düğümü de var.
 - **İletişim:** Gmail ile e-posta, resmî WhatsApp Cloud API ile mesaj.
 - **Web'den veri:** web sayfası metni, RSS/haber akışı, herhangi bir JSON API'si.
+- **Belge ve görsel:** PDF'ten metin çıkarma (fatura, rapor, sözleşme) ve görsel anlama (fotoğraf, fiş, ekran
+  görüntüsü; üstündeki yazıyı da okur).
 - **Mantık:** Koşul (Evet/Hayır dalları), insan onayı, tarih/saat, veri düzenleme, JavaScript kodu (yalıtılmış ortamda).
 - **Dayanıklılık:** hata olursa yeniden deneme, Saga telafisi, her çalıştırmanın adım adım kaydı, tekrar
   gönderilen isteklerin ikinci kez çalışmaması (idempotency).
@@ -68,6 +70,7 @@ Hazır örnekleri yüklemek için: **JSON'dan içe aktar…** → `examples/` kl
 | Yapay Zekâ | ChatGPT · Gemini · Claude · Yerel LLM (Ollama) · Otonom Ajan |
 | İletişim | Gmail · WhatsApp (Cloud API) |
 | Web'den Veri | Web Sayfası Oku · RSS / Haber Oku · HTTP İsteği |
+| Belge ve Görsel | PDF'den Metin · Görsel Anlama (Gemini / ChatGPT / Claude / yerel görsel model) |
 | Mantık ve Akış | Koşul (Evet/Hayır) · Tarih / Saat · İnsan Onayı |
 | Veri ve Kod | Veri Düzenle · Kod (JavaScript, yalıtılmış ortam) |
 
@@ -84,6 +87,8 @@ Düğümler birbirinin çıktısını ifadelerle kullanır: `{{ $nodes.haberler.
 | `haber-ozeti.json` | Hafta içi 09:00 BBC Türkçe haber özeti maili |
 | `musteri-yonlendirme.json` | Müşteri mesajını sınıflandırır; acilse ekibe mail, değilse yanıt taslağı |
 | `web-sayfasi-ozet.json` | Verilen web sayfasını okuyup 5 maddede özetler |
+| `pdf-ozet.json` | PDF'in metnini çıkarır, yerel LLM ile 5 maddede özetler; taranmış PDF'i Koşul ile ayırır |
+| `gorsel-anlat.json` | Görseli Gemini'ye yorumlatır: açıklama, görseldeki yazı, başlık ve etiketler (JSON) |
 | `ajan-hava.json` / `ajan-musteri.json` | Otonom ajan örnekleri (araç kullanan yerel model) |
 | `order-saga.json` | Webhook + insan onayı + Saga telafisi (API kullanımını gösteren teknik örnek) |
 

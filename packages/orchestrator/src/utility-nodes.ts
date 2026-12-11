@@ -302,7 +302,16 @@ function decodeBody(body: Buffer, contentType: string): string {
 }
 
 /** GET with up to 5 redirects; every hop is re-checked against the egress policy. */
-export async function fetchDocument(ctx: NodeExecutionContext, rawUrl: string, accept: string): Promise<{ url: string; status: number; contentType: string; text: string }> {
+/**
+ * GET with up to 5 redirects, each hop re-checked by the egress policy. Returns the raw body; HTTP errors throw.
+ * `maxBytes` may raise the response limit for binary documents (PDFs) without changing it globally.
+ */
+export async function fetchBinary(
+  ctx: NodeExecutionContext,
+  rawUrl: string,
+  accept: string,
+  maxBytes?: number,
+): Promise<{ url: string; status: number; contentType: string; body: Buffer }> {
   let url: URL;
   try {
     url = new URL(rawUrl.trim());
@@ -310,6 +319,7 @@ export async function fetchDocument(ctx: NodeExecutionContext, rawUrl: string, a
     throw new EngineError('VALIDATION_FAILED', `url: "${rawUrl}" is not a valid address (it must start with https://)`);
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new EngineError('VALIDATION_FAILED', 'url must use http or https');
+  const policy = maxBytes === undefined ? ctx.services.egress : { ...ctx.services.egress, maxResponseBytes: Math.max(ctx.services.egress.maxResponseBytes, maxBytes) };
   for (let hop = 0; hop <= 5; hop++) {
     const res = await safeHttpRequest(
       {
@@ -318,7 +328,7 @@ export async function fetchDocument(ctx: NodeExecutionContext, rawUrl: string, a
         headers: { 'user-agent': 'Mozilla/5.0 (compatible; OtonomSistem/1.0)', accept, 'accept-language': 'tr,en;q=0.8' },
         timeoutMs: ctx.timeoutMs,
       },
-      ctx.services.egress,
+      policy,
     );
     const location = res.headers.location;
     if (res.status >= 300 && res.status < 400 && location) {
@@ -326,12 +336,16 @@ export async function fetchDocument(ctx: NodeExecutionContext, rawUrl: string, a
       continue;
     }
     const contentType = res.headers['content-type'] ?? '';
-    const text = decodeBody(res.body, contentType);
-    const err = httpStatusError(res.status, undefined, ctx.redactor.redactString(text.slice(0, 500)));
+    const err = httpStatusError(res.status, undefined, ctx.redactor.redactString(decodeBody(res.body.subarray(0, 500), contentType)));
     if (err) throw err;
-    return { url: url.toString(), status: res.status, contentType, text };
+    return { url: url.toString(), status: res.status, contentType, body: res.body };
   }
   throw new EngineError('UPSTREAM_HTTP_ERROR', 'Too many redirects (more than 5)');
+}
+
+export async function fetchDocument(ctx: NodeExecutionContext, rawUrl: string, accept: string): Promise<{ url: string; status: number; contentType: string; text: string }> {
+  const doc = await fetchBinary(ctx, rawUrl, accept);
+  return { url: doc.url, status: doc.status, contentType: doc.contentType, text: decodeBody(doc.body, doc.contentType) };
 }
 
 export const webPage: NodeExecutor = async (ctx): Promise<ExecutorResult> => {

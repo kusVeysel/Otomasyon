@@ -1,0 +1,105 @@
+{
+  "name": "PDF belgesini özetle",
+  "description": "Bir PDF'in metnini çıkarır. Metin varsa yerel LLM ile 5 maddede özetler; taranmış (metinsiz) bir PDF ise Görsel Anlama kullanılmasını önerir.",
+  "trigger": {
+    "type": "manual"
+  },
+  "nodes": [
+    {
+      "id": "pdf",
+      "type": "pdf_text",
+      "depends_on": [
+        "$trigger"
+      ],
+      "params": {
+        "url": "{{ $trigger.pdf_adresi }}",
+        "max_pages": "{{ $trigger.en_fazla_sayfa }}",
+        "max_chars": 8000
+      }
+    },
+    {
+      "id": "metin_var_mi",
+      "type": "condition",
+      "depends_on": [
+        "pdf"
+      ],
+      "params": {
+        "value": "{{ $nodes.pdf.data.payload.has_text }}",
+        "operator": "is_true"
+      }
+    },
+    {
+      "id": "ozet",
+      "type": "llm_chat",
+      "depends_on": [
+        "metin_var_mi"
+      ],
+      "run_if": "{{ $nodes.metin_var_mi.data.payload.passed }}",
+      "params": {
+        "provider": "local",
+        "temperature": 0.2,
+        "system": "Yalnızca verilen metne dayan, bilgi uydurma. Türkçe yaz.",
+        "prompt": "Aşağıdaki belgeyi en önemli 5 madde halinde özetle. Belge başlığı: {{ $nodes.pdf.data.payload.title }}\n\n{{ $nodes.pdf.data.payload.text }}"
+      }
+    },
+    {
+      "id": "sonuc",
+      "type": "transform",
+      "depends_on": [
+        "ozet"
+      ],
+      "params": {
+        "output": {
+          "baslik": "{{ $nodes.pdf.data.payload.title }}",
+          "sayfa": "{{ $nodes.pdf.data.payload.pages }} / {{ $nodes.pdf.data.payload.total_pages }}",
+          "ozet": "{{ $nodes.ozet.data.payload.text }}"
+        }
+      }
+    },
+    {
+      "id": "taranmis",
+      "type": "transform",
+      "depends_on": [
+        "metin_var_mi"
+      ],
+      "run_if": "{{ $nodes.metin_var_mi.data.payload.failed }}",
+      "params": {
+        "output": {
+          "uyari": "Bu PDF'te okunabilir metin yok (taranmış belge olabilir). Sayfaları görsel olarak Görsel Anlama düğümüne verin."
+        }
+      }
+    }
+  ],
+  "ui": {
+    "trigger": {
+      "x": 40,
+      "y": 200
+    },
+    "nodes": {
+      "pdf": {
+        "x": 330,
+        "y": 200
+      },
+      "metin_var_mi": {
+        "x": 620,
+        "y": 200
+      },
+      "ozet": {
+        "x": 910,
+        "y": 110
+      },
+      "sonuc": {
+        "x": 1200,
+        "y": 110
+      },
+      "taranmis": {
+        "x": 910,
+        "y": 300
+      }
+    },
+    "sample_input": {
+      "pdf_adresi": "https://tr.wikipedia.org/api/rest_v1/page/pdf/%C4%B0zmir",
+      "en_fazla_sayfa": 3
+    }
+  }
+}

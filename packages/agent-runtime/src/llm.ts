@@ -1,8 +1,17 @@
 import { EngineError } from '@otonom/shared';
 
+export interface ChatImage {
+  /** Media type, e.g. image/png. */
+  mime: string;
+  /** Base64 data without a data: prefix. */
+  data: string;
+}
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  /** Images attached to the message (vision models only). */
+  images?: ChatImage[] | undefined;
 }
 
 export interface CompletionRequest {
@@ -75,7 +84,8 @@ export class OllamaClient implements LlmClient {
     const model = request.model ?? this.config.defaultModel;
     const body = {
       model,
-      messages: request.messages,
+      // Ollama takes images as a list of bare base64 strings on the message.
+      messages: request.messages.map((m) => (m.images?.length ? { role: m.role, content: m.content, images: m.images.map((i) => i.data) } : { role: m.role, content: m.content })),
       stream: false,
       format: request.jsonSchema,
       options: { temperature: request.temperature },
@@ -99,7 +109,12 @@ export class OpenAICompatibleClient implements LlmClient {
     const model = request.model ?? this.config.defaultModel;
     const body = {
       model,
-      messages: request.messages,
+      // OpenAI-style multimodal content: text part + image_url parts with data URLs.
+      messages: request.messages.map((m) =>
+        m.images?.length
+          ? { role: m.role, content: [{ type: 'text', text: m.content }, ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))] }
+          : { role: m.role, content: m.content },
+      ),
       temperature: request.temperature,
       response_format: {
         type: 'json_schema',

@@ -10,8 +10,19 @@ import {
   type NodeExecutor,
 } from './executor-context.js';
 import { httpStatusError, safeHttpRequest } from './http-client.js';
-import { EmailSendParamsSchema, LlmChatParamsSchema, NODE_TYPE_SPECS, WhatsAppSendParamsSchema, type LlmProvider } from './node-types.js';
+import type { ChatImage } from '@otonom/agent-runtime';
+import { decodeBase64Input, describeBinaryParams } from './document-nodes.js';
+import {
+  EmailSendParamsSchema,
+  IMAGE_MAX_BYTES,
+  ImageAnalyzeParamsSchema,
+  LlmChatParamsSchema,
+  NODE_TYPE_SPECS,
+  WhatsAppSendParamsSchema,
+  type LlmProvider,
+} from './node-types.js';
 import { sendMail } from './smtp-client.js';
+import { fetchBinary } from './utility-nodes.js';
 
 /**
  * Integration nodes: hosted LLMs (OpenAI, Gemini, Claude), the local LLM, Gmail (SMTP) and
@@ -136,6 +147,8 @@ interface LlmCall {
   temperature: number | undefined;
   maxTokens: number | undefined;
   json: boolean;
+  /** Images for vision-capable models (image_analyze). */
+  images?: ChatImage[] | undefined;
 }
 
 async function callOpenAI(ctx: NodeExecutionContext, cred: unknown, c: LlmCall): Promise<LlmReply> {
@@ -143,10 +156,15 @@ async function callOpenAI(ctx: NodeExecutionContext, cred: unknown, c: LlmCall):
   // An OpenAI-compatible base URL (Groq, OpenRouter, …) may be set on the credential.
   const base = (field(cred, 'base_url') ?? 'https://api.openai.com/v1').replace(/\/+$/, '');
   const model = c.model ?? DEFAULT_MODELS.openai;
-  const messages: { role: string; content: string }[] = [];
+  const messages: { role: string; content: unknown }[] = [];
   const system = [c.system, c.json ? JSON_INSTRUCTION : undefined].filter(Boolean).join('\n\n');
   if (system) messages.push({ role: 'system', content: system });
-  messages.push({ role: 'user', content: c.prompt });
+  messages.push({
+    role: 'user',
+    content: c.images?.length
+      ? [{ type: 'text', text: c.prompt }, ...c.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))]
+      : c.prompt,
+  });
   const body: Record<string, unknown> = { model, messages };
   if (c.temperature !== undefined) body.temperature = c.temperature;
   if (c.maxTokens !== undefined) body.max_completion_tokens = c.maxTokens;
@@ -167,7 +185,8 @@ async function callOpenAI(ctx: NodeExecutionContext, cred: unknown, c: LlmCall):
 async function callGemini(ctx: NodeExecutionContext, cred: unknown, c: LlmCall): Promise<LlmReply> {
   const key = apiKeyOf(cred, 'Gemini');
   const model = (c.model ?? DEFAULT_MODELS.gemini).replace(/^models\//, '');
-  const body: Record<string, unknown> = { contents: [{ role: 'user', parts: [{ text: c.prompt }] }] };
+  const parts: Record<string, unknown>[] = [...(c.images ?? []).map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } })), { text: c.prompt }];
+  const body: Record<string, unknown> = { contents: [{ role: 'user', parts }] };
   if (c.system) body.systemInstruction = { parts: [{ text: c.system }] };
   const gen: Record<string, unknown> = {};
   if (c.temperature !== undefined) gen.temperature = c.temperature;
@@ -194,7 +213,10 @@ async function callAnthropic(ctx: NodeExecutionContext, cred: unknown, c: LlmCal
   const key = apiKeyOf(cred, 'Claude');
   const model = c.model ?? DEFAULT_MODELS.anthropic;
   // API version 2026-10-21: max_tokens is required; temperature/top_p/top_k are rejected (400).
-  const body: Record<string, unknown> = { model, max_tokens: c.maxTokens ?? 2048, messages: [{ role: 'user', content: c.prompt }] };
+  const content = c.images?.length
+    ? [...c.images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })), { type: 'text', text: c.prompt }]
+    : c.prompt;
+  const body: Record<string, unknown> = { model, max_tokens: c.maxTokens ?? 2048, messages: [{ role: 'user', content }] };
   const system = [c.system, c.json ? JSON_INSTRUCTION : undefined].filter(Boolean).join('\n\n');
   if (system) body.system = system;
   const j = (await postJson(ctx, 'Claude', 'https://api.anthropic.com/v1/messages', { 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION }, body)) as {
@@ -216,7 +238,7 @@ async function callLocal(ctx: NodeExecutionContext, c: LlmCall): Promise<LlmRepl
   const res = await ctx.services.llm.complete({
     messages: [
       { role: 'system', content: [c.system, wrap].filter(Boolean).join('\n\n') },
-      { role: 'user', content: c.prompt },
+      { role: 'user', content: c.prompt, images: c.images },
     ],
     schemaName: 'llm_chat',
     jsonSchema: schema,
@@ -234,6 +256,19 @@ async function callLocal(ctx: NodeExecutionContext, c: LlmCall): Promise<LlmRepl
     }
   }
   return { text, model: res.model, input_tokens: res.prompt_tokens ?? null, output_tokens: res.completion_tokens ?? null };
+}
+
+async function callProvider(ctx: NodeExecutionContext, provider: LlmProvider, call: LlmCall): Promise<LlmReply> {
+  switch (provider) {
+    case 'local':
+      return callLocal(ctx, call);
+    case 'openai':
+      return callOpenAI(ctx, await credentialOf(ctx, 'OpenAI'), call);
+    case 'gemini':
+      return callGemini(ctx, await credentialOf(ctx, 'Gemini'), call);
+    case 'anthropic':
+      return callAnthropic(ctx, await credentialOf(ctx, 'Claude'), call);
+  }
 }
 
 export const llmChat: NodeExecutor = async (ctx): Promise<ExecutorResult> => {
@@ -259,21 +294,7 @@ export const llmChat: NodeExecutor = async (ctx): Promise<ExecutorResult> => {
     maxTokens: params.max_tokens,
     json: params.json,
   };
-  let reply: LlmReply;
-  switch (params.provider) {
-    case 'local':
-      reply = await callLocal(ctx, call);
-      break;
-    case 'openai':
-      reply = await callOpenAI(ctx, await credentialOf(ctx, 'OpenAI'), call);
-      break;
-    case 'gemini':
-      reply = await callGemini(ctx, await credentialOf(ctx, 'Gemini'), call);
-      break;
-    case 'anthropic':
-      reply = await callAnthropic(ctx, await credentialOf(ctx, 'Claude'), call);
-      break;
-  }
+  const reply = await callProvider(ctx, params.provider, call);
   const json = params.json ? parseModelJson(reply.text) : null;
   return {
     kind: 'ok',
@@ -284,6 +305,94 @@ export const llmChat: NodeExecutor = async (ctx): Promise<ExecutorResult> => {
       provider: params.provider,
       // Key names avoid "token": the redactor masks any field whose name contains it.
       usage: { input: reply.input_tokens, output: reply.output_tokens },
+    }),
+    input,
+    sandboxed: false,
+  };
+};
+
+// ---- image_analyze ------------------------------------------------------------------------------
+
+/** Vision model used with the local provider when none is set (small, multimodal; `ollama pull gemma3:4b`). */
+export const LOCAL_VISION_MODEL = 'gemma3:4b';
+export const DEFAULT_IMAGE_PROMPT = 'Bu görselde ne var? Türkçe ve ayrıntılı anlat. Görselde yazı varsa aynen aktar.';
+
+/** Identifies the image format from its first bytes; only formats every provider accepts are allowed. */
+export function sniffImage(bytes: Buffer): string {
+  if (bytes.length >= 8 && bytes.readUInt32BE(0) === 0x89504e47) return 'image/png';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 6 && bytes.subarray(0, 4).toString('latin1') === 'GIF8') return 'image/gif';
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  const head = bytes.subarray(4, 12).toString('latin1');
+  if (/^ftyp(heic|heix|mif1|hevc)/.test(head)) throw new EngineError('VALIDATION_FAILED', 'HEIC images are not supported; convert the photo to JPEG or PNG');
+  if (bytes.subarray(0, 5).toString('latin1') === '%PDF-') throw new EngineError('VALIDATION_FAILED', 'This is a PDF, not an image; use the pdf_text node');
+  throw new EngineError('VALIDATION_FAILED', 'Unsupported image format (use PNG, JPEG, GIF or WebP)');
+}
+
+export const imageAnalyze: NodeExecutor = async (ctx): Promise<ExecutorResult> => {
+  const input = describeBinaryParams(persistableParams(ctx, NODE_TYPE_SPECS.image_analyze.secretParamKeys, []), ['image_base64']);
+  const p = publicParams(ctx);
+  const params = parseOrThrow(
+    ImageAnalyzeParamsSchema,
+    {
+      ...p,
+      image_url: asText(p.image_url)?.trim() || undefined,
+      image_base64: asText(p.image_base64)?.trim() || undefined,
+      system: asText(p.system) || undefined,
+      prompt: asText(p.prompt)?.trim() || DEFAULT_IMAGE_PROMPT,
+      model: typeof p.model === 'string' && p.model.trim() !== '' ? p.model.trim() : undefined,
+      temperature: numberOrUndefined(p.temperature),
+      max_tokens: numberOrUndefined(p.max_tokens),
+    },
+    'image_analyze params',
+  );
+
+  let bytes: Buffer;
+  let source: string;
+  if (params.image_base64) {
+    bytes = decodeBase64Input(params.image_base64, 'image_base64', IMAGE_MAX_BYTES).bytes;
+    source = 'base64';
+  } else if (params.image_url) {
+    const doc = await fetchBinary(ctx, params.image_url, 'image/png,image/jpeg,image/webp,image/gif;q=0.9,*/*;q=0.5', IMAGE_MAX_BYTES);
+    if (doc.body.length > IMAGE_MAX_BYTES) throw new EngineError('VALIDATION_FAILED', `The image is larger than ${IMAGE_MAX_BYTES / 1024 / 1024} MB`);
+    bytes = doc.body;
+    source = doc.url;
+  } else {
+    throw new EngineError('VALIDATION_FAILED', 'Give the image as image_url or image_base64');
+  }
+  const mime = sniffImage(bytes);
+
+  const call: LlmCall = {
+    model: params.model ?? (params.provider === 'local' ? LOCAL_VISION_MODEL : undefined),
+    system: params.system,
+    prompt: params.prompt,
+    temperature: params.provider === 'anthropic' ? undefined : params.temperature,
+    maxTokens: params.max_tokens,
+    json: params.json,
+    images: [{ mime, data: bytes.toString('base64') }],
+  };
+  let reply: LlmReply;
+  try {
+    reply = await callProvider(ctx, params.provider, call);
+  } catch (err) {
+    // A missing local model is the most likely first-run problem: say how to fix it.
+    // Ollama answers 404 with {"error":"model '…' not found"}; the body is in the error details.
+    const detail = err instanceof Error ? `${err.message} ${JSON.stringify((err as { details?: unknown }).details ?? '')}` : '';
+    if (params.provider === 'local' && /not found|pull/i.test(detail)) {
+      throw new EngineError('LLM_ERROR', `The local vision model "${call.model}" is not installed. Run: ollama pull ${call.model} (or pick a cloud provider)`, { retryable: false });
+    }
+    throw err;
+  }
+  const json = params.json ? parseModelJson(reply.text) : null;
+  return {
+    kind: 'ok',
+    payload: ctx.redactor.redact({
+      text: reply.text,
+      json,
+      model: reply.model,
+      provider: params.provider,
+      usage: { input: reply.input_tokens, output: reply.output_tokens },
+      image: { mime, bytes: bytes.length, source },
     }),
     input,
     sandboxed: false,

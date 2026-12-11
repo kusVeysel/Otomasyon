@@ -10,6 +10,7 @@
     { id: 'ai', label: 'Yapay Zekâ' },
     { id: 'comm', label: 'İletişim' },
     { id: 'web', label: 'Web\'den Veri' },
+    { id: 'media', label: 'Belge ve Görsel' },
     { id: 'logic', label: 'Mantık ve Akış' },
     { id: 'core', label: 'Veri ve Kod' },
   ];
@@ -236,6 +237,51 @@
       ],
       outputs: [{ path: 'text', label: 'Haber listesi (metin)' }, { path: 'items', label: 'Haberler (liste)' }, { path: 'count', label: 'Haber sayısı' }, { path: 'title', label: 'Akış adı' }],
     },
+    pdf: {
+      label: 'PDF\'den Metin', sub: 'Belgeyi oku', category: 'media', icon: 'PDF', color: '#dc2626', type: 'pdf_text', idBase: 'pdf',
+      desc: 'Bir PDF\'in metnini çıkarır (fatura, sözleşme, rapor…). Özetlemek ya da bilgi çıkarmak için arkasına bir LLM düğümü bağlayın.',
+      fields: [
+        { key: 'url', label: 'PDF adresi', type: 'text', expr: true, default: '{{ $trigger.pdf_adresi }}', placeholder: 'https://ornek.com/belge.pdf', help: 'https:// ile başlayan adres. Sitenin alan adı HTTP_EGRESS_ALLOWLIST listesinde olmalı. En fazla 25 MB.' },
+        { key: 'data_base64', label: 'ya da PDF içeriği (base64)', type: 'textarea', rows: 2, expr: true, placeholder: '{{ $trigger.pdf_base64 }}', help: 'Adres yerine dosyanın kendisi (örn. webhook ile gelen). "data:application/pdf;base64,…" biçimi de olur.' },
+        { key: 'max_pages', label: 'En fazla sayfa', type: 'number', min: 1, max: 500, step: 1, expr: true, placeholder: '50' },
+        { key: 'max_chars', label: 'En fazla karakter', type: 'number', min: 100, max: 500000, step: 100, expr: true, placeholder: '50000', help: 'Yerel modeller için 6000–10000 yeterli; uzun metin modeli yavaşlatır.' },
+      ],
+      outputs: [
+        { path: 'text', label: 'PDF metni' }, { path: 'title', label: 'Belge başlığı' }, { path: 'pages', label: 'Okunan sayfa' },
+        { path: 'total_pages', label: 'Toplam sayfa' }, { path: 'has_text', label: 'Metin var mı (taranmışsa hayır)' }, { path: 'truncated', label: 'Kısaltıldı mı' },
+      ],
+      sampleInput: { pdf_adresi: 'https://ornek.com/belge.pdf' },
+    },
+    vision: {
+      label: 'Görsel Anlama', sub: 'Fotoğraf / ekran görüntüsü', category: 'media', icon: '👁', color: '#db2777', type: 'image_analyze', idBase: 'gorsel',
+      desc: 'Bir görseli yapay zekâya yorumlatır: içinde ne var, üstündeki yazı, fiş/fatura bilgisi, grafik… (Gemini, ChatGPT, Claude ya da yerel görsel model).',
+      fields: [
+        {
+          key: 'provider', label: 'Yapay zekâ', type: 'select', default: 'gemini',
+          options: [
+            { value: 'gemini', label: 'Gemini (Google) — ücretsiz katmanı var' },
+            { value: 'openai', label: 'ChatGPT (OpenAI)' },
+            { value: 'anthropic', label: 'Claude (Anthropic)' },
+            { value: 'local', label: 'Yerel model (Ollama, görsel destekli model gerekir)' },
+          ],
+        },
+        { key: 'credential', label: 'Kimlik bilgisi', type: 'credential', credType: (v) => v.provider || 'gemini', required: true, showIf: (v) => (v.provider || 'gemini') !== 'local' },
+        { key: 'image_url', label: 'Görsel adresi', type: 'text', expr: true, default: '{{ $trigger.gorsel_adresi }}', placeholder: 'https://ornek.com/foto.jpg', help: 'PNG, JPEG, WebP ya da GIF; en fazla 5 MB. Alan adı HTTP_EGRESS_ALLOWLIST listesinde olmalı.' },
+        { key: 'image_base64', label: 'ya da görsel içeriği (base64)', type: 'textarea', rows: 2, expr: true, placeholder: '{{ $trigger.gorsel_base64 }}', help: '"data:image/png;base64,…" biçimi de olur.' },
+        {
+          key: 'prompt', label: 'Ne sorulsun?', type: 'textarea', rows: 4, expr: true,
+          placeholder: 'Boş bırakılırsa: "Bu görselde ne var? Türkçe ve ayrıntılı anlat. Görselde yazı varsa aynen aktar."',
+          help: 'Örn: "Bu fişteki mağaza adını, tarihi ve toplam tutarı JSON olarak ver: {magaza, tarih, toplam}" (+ JSON seçeneğini açın).',
+        },
+        { key: 'model', label: 'Model', type: 'text', suggestions: ['gemini-flash-latest', 'gpt-5-mini', 'claude-sonnet-5-5', 'gemma3:4b', 'qwen2.5vl:7b', 'llava:7b'], placeholder: 'varsayılan (yerelde gemma3:4b)', help: 'Yerel model görsel destekli olmalı: ollama pull gemma3:4b (~3 GB).' },
+        systemField,
+        { ...temperatureField, showIf: (v) => v.provider !== 'anthropic' },
+        maxTokensField,
+        jsonField,
+      ],
+      outputs: [...LLM_OUTPUTS, { path: 'image', label: 'Görsel bilgisi (tür, boyut)' }],
+      sampleInput: { gorsel_adresi: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a7/Camponotus_flavomarginatus_ant.jpg/330px-Camponotus_flavomarginatus_ant.jpg' },
+    },
     transform: {
       label: 'Veri Düzenle', sub: 'Alanları birleştir', category: 'core', icon: '{ }', color: '#3b82f6', type: 'transform', idBase: 'veri',
       desc: 'Önceki adımların verisinden yeni bir çıktı nesnesi oluşturur.',
@@ -286,7 +332,7 @@
   const LLM_PROVIDER_KIND = { openai: 'openai', gemini: 'gemini', anthropic: 'anthropic', local: 'local' };
   const TYPE_KIND = {
     autonomous_agent: 'agent', email_send: 'gmail', whatsapp_send: 'whatsapp', transform: 'transform', code: 'code', http_request: 'http', human_approval: 'approval',
-    condition: 'condition', datetime: 'datetime', web_page: 'web_page', rss_read: 'rss',
+    condition: 'condition', datetime: 'datetime', web_page: 'web_page', rss_read: 'rss', pdf_text: 'pdf', image_analyze: 'vision',
   };
 
   /** Motor düğüm tanımından katalog türünü bulur. */

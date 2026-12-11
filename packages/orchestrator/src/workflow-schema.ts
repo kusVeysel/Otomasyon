@@ -15,6 +15,8 @@ export const NODE_TYPES = [
   'web_page',
   'rss_read',
   'datetime',
+  'pdf_text',
+  'image_analyze',
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 

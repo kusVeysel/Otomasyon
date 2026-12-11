@@ -178,6 +178,8 @@ powershell -ExecutionPolicy Bypass -File scripts\onay-ver.ps1 -OnayId <id> -Kara
 | `examples/web-sayfasi-ozet.json` | Verilen adresteki sayfanın metnini çıkarıp 5 maddede özetler | Sitenin alan adı allowlist'te (ör. `tr.wikipedia.org`) |
 | `examples/gunluk-hava-maili.json` | **Zamanlayıcı**: her sabah 07:30 hava tahmini + yorum maili | `api.open-meteo.com`, `smtp.gmail.com`, `gmail` |
 | `examples/haber-ozeti.json` | **Zamanlayıcı**: hafta içi 09:00 BBC Türkçe RSS özet maili | `feeds.bbci.co.uk`, `smtp.gmail.com`, `gmail` |
+| `examples/pdf-ozet.json` | PDF metnini çıkarır; metin varsa yerel LLM ile özetler, taranmışsa uyarır (Koşul) | PDF'in alan adı allowlist'te (örnekte `tr.wikipedia.org`) |
+| `examples/gorsel-anlat.json` | Görseli Gemini'ye yorumlatır (açıklama, yazı, başlık, etiketler) | `gemini` kimlik bilgisi; `generativelanguage.googleapis.com`, `upload.wikimedia.org` |
 | `examples/sabah-brifingi.json` | **Zamanlayıcı + 2 Koşul + paralel kollar**: hafta içi 07:45 tarih, hava ve haberleri paralel toplar; yağış eşiğine göre şemsiye notu seçer, LLM haberleri JSON olarak analiz eder, birleşik brifing maili atar; önemli gelişme varsa ayrıca uyarı maili | `api.open-meteo.com`, `feeds.bbci.co.uk`, `smtp.gmail.com`, `gmail` |
 
 `.env` değiştirildikten sonra: `docker compose up -d orchestrator-worker`.
@@ -235,6 +237,8 @@ Roller: `admin`, `editor`, `operator`, `approver`, `viewer`.
 | `condition` | worker | — | `value` `operator` `compare` → `{ passed, failed, value }`. Operatörler: `equals`, `not_equals`, `contains`, `not_contains`, `starts_with`, `ends_with`, `gt`, `gte`, `lt`, `lte`, `is_empty`, `is_not_empty`, `is_true`, `is_false`. Sayılar sayı olarak, metinler büyük/küçük harf duyarsız karşılaştırılır. Dallar `run_if: "{{ $nodes.k.data.payload.passed }}"` / `failed` ile kurulur (editör bunu Evet/Hayır çıkışlarıyla kendisi yazar) |
 | `web_page` | worker (egress korumalı) | — | Sayfayı indirir (en çok 5 yönlendirme, her biri allowlist'e tabi), menü/dil listesi/dipnot gibi kısımları atıp `{ title, text, url, length, truncated }` verir. `max_chars` varsayılan 20000 |
 | `rss_read` | worker (egress korumalı) | — | RSS 2.0 / Atom okur → `{ title, count, items: [{ title, link, date, summary }], text }`; `text` LLM'e verilmeye hazır numaralı listedir |
+| `pdf_text` | worker (egress korumalı) | — | `url` ya da `data_base64` (en fazla 25 MB) → `{ text, title, pages, total_pages, length, truncated, has_text, source }`. pdf.js'in `eval` içermeyen sürümüyle (unpdf) yalnızca metin katmanını okur; taranmış PDF'te `has_text: false`. `max_pages` (50), `max_chars` (50000). Belge çalıştırma kaydına yazılmaz |
+| `image_analyze` | worker (egress korumalı) | `credential` (yerel hariç) | `provider` (`gemini`, `openai`, `anthropic`, `local`), `image_url` ya da `image_base64` (PNG/JPEG/WebP/GIF, en fazla 5 MB), `prompt` (boşsa görseli anlatır ve yazısını aktarır), `json` → `{ text, json, model, provider, usage, image: { mime, bytes, source } }`. Yerelde varsayılan model `gemma3:4b` (`ollama pull gemma3:4b`) |
 | `datetime` | worker | — | Şimdiki zaman (`add_days`, `add_hours` ile kaydırılabilir) → `date` (10.12.2026), `time`, `text` (10 Aralık 2026 Perşembe, 08:00), `weekday`, `month_name`, `iso`, `unix`… |
 
 Ortak alanlar: `depends_on` (giriş düğümleri için `"$trigger"`), `run_if`, `retry`, `on_error`

@@ -259,6 +259,76 @@ const DateTimeDefinitionSchema = z
   })
   .strict();
 
+// ---- pdf_text / image_analyze ------------------------------------------------------------------
+
+/** Largest PDF downloaded or accepted as base64 (bytes). */
+export const PDF_MAX_BYTES = 25 * 1024 * 1024;
+/** Largest image sent to a model (bytes); 5 MB is the strictest provider limit (Claude). */
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** Base64 grows data by 4/3; allow a data: prefix and line breaks on top. */
+const base64Limit = (bytes: number): number => Math.ceil((bytes * 4) / 3) + 1_024;
+
+export const PdfTextParamsSchema = z
+  .object({
+    url: z.string().max(8_192).optional(),
+    data_base64: z.string().max(base64Limit(PDF_MAX_BYTES)).optional(),
+    max_pages: z.number().int().min(1).max(500).default(50),
+    max_chars: z.number().int().min(100).max(500_000).default(50_000),
+  })
+  .strict();
+
+const PdfTextDefinitionSchema = z
+  .object({
+    url: z.string().max(8_192).optional(),
+    data_base64: z.string().max(base64Limit(PDF_MAX_BYTES)).optional(),
+    max_pages: orTemplate(z.number().int().min(1).max(500)).optional(),
+    max_chars: orTemplate(z.number().int().min(100).max(500_000)).optional(),
+  })
+  .strict()
+  .superRefine((p, ctx) => {
+    if (!p.url?.trim() && !p.data_base64?.trim()) ctx.addIssue({ code: 'custom', path: ['url'], message: 'give the PDF as url or data_base64' });
+  });
+
+export const ImageAnalyzeParamsSchema = z
+  .object({
+    provider: z.enum(LLM_PROVIDERS),
+    model: z.string().min(1).max(200).optional(),
+    image_url: z.string().max(8_192).optional(),
+    image_base64: z.string().max(base64Limit(IMAGE_MAX_BYTES)).optional(),
+    system: z.string().max(200_000).optional(),
+    prompt: z.string().min(1, 'prompt is empty after expression resolution').max(100_000),
+    temperature: z.number().min(0).max(2).optional(),
+    max_tokens: z.number().int().min(1).max(128_000).optional(),
+    json: z.boolean().default(false),
+    credential: z.unknown().optional(),
+  })
+  .strict();
+
+const ImageAnalyzeDefinitionSchema = z
+  .object({
+    provider: z.enum(LLM_PROVIDERS),
+    model: z.string().min(1).max(200).optional(),
+    image_url: z.string().max(8_192).optional(),
+    image_base64: z.string().max(base64Limit(IMAGE_MAX_BYTES)).optional(),
+    system: z.string().max(200_000).optional(),
+    // Optional: an empty prompt means DEFAULT_IMAGE_PROMPT (describe the image, transcribe its text).
+    prompt: z.string().max(100_000).optional(),
+    temperature: orTemplate(z.number().min(0).max(2)).optional(),
+    max_tokens: orTemplate(z.number().int().min(1).max(128_000)).optional(),
+    json: z.boolean().optional(),
+    credential: CREDENTIAL_TEMPLATE.optional(),
+  })
+  .strict()
+  .superRefine((p, ctx) => {
+    if (!p.image_url?.trim() && !p.image_base64?.trim()) ctx.addIssue({ code: 'custom', path: ['image_url'], message: 'give the image as image_url or image_base64' });
+    if (p.provider !== 'local' && !p.credential) {
+      ctx.addIssue({ code: 'custom', path: ['credential'], message: `a credential is required for provider "${p.provider}"` });
+    }
+    if (p.provider === 'anthropic' && p.temperature !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['temperature'], message: 'temperature is not supported by the Claude API (2026-10-21)' });
+    }
+  });
+
 export interface NodeTypeSpec {
   paramsSchema: z.ZodTypeAny;
   /** Top-level param keys in which `$secrets.*` may appear (authorised injection points). */
@@ -439,6 +509,46 @@ export const NODE_TYPE_SPECS: Readonly<Record<NodeType, NodeTypeSpec>> = {
     }),
     sandboxed: false,
   },
+  pdf_text: {
+    paramsSchema: PdfTextParamsSchema,
+    secretParamKeys: [],
+    rawParamKeys: [],
+    paramTypes: { url: { type: 'string' } },
+    outputType: () => ({
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+        title: { type: 'string' },
+        pages: { type: 'number' },
+        total_pages: { type: 'number' },
+        length: { type: 'number' },
+        truncated: { type: 'boolean' },
+        has_text: { type: 'boolean' },
+        source: { type: 'string' },
+      },
+      additional: false,
+    }),
+    sandboxed: false,
+  },
+  image_analyze: {
+    paramsSchema: ImageAnalyzeParamsSchema,
+    secretParamKeys: ['credential'],
+    rawParamKeys: [],
+    paramTypes: { temperature: { type: 'number' }, max_tokens: { type: 'number' } },
+    outputType: () => ({
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+        json: ANY,
+        model: { type: 'string' },
+        provider: { type: 'string' },
+        usage: { type: 'object' },
+        image: { type: 'object', properties: { mime: { type: 'string' }, bytes: { type: 'number' }, source: { type: 'string' } }, additional: false },
+      },
+      additional: false,
+    }),
+    sandboxed: false,
+  },
 };
 
 /**
@@ -481,6 +591,10 @@ export function definitionParamsSchema(type: NodeType): z.ZodTypeAny {
       return RssReadDefinitionSchema;
     case 'datetime':
       return DateTimeDefinitionSchema;
+    case 'pdf_text':
+      return PdfTextDefinitionSchema;
+    case 'image_analyze':
+      return ImageAnalyzeDefinitionSchema;
     default:
       return NODE_TYPE_SPECS[type].paramsSchema;
   }

@@ -200,6 +200,43 @@
       needs: 'Besleme alan adı allowlist\'te olmalı (ör. feeds.bbci.co.uk).',
       tips: ['Sitelerin çoğunda adres /rss, /feed ya da /rss.xml ile biter.', 'Özetler HTML\'den arındırılır ve kısaltılır.'],
     },
+    pdf: {
+      purpose: 'Bir PDF dosyasının içindeki metni çıkarır: fatura, sözleşme, dekont, rapor, makale… Çıkan metni bir LLM düğümüne verip özetletebilir, içinden bilgi (tutar, tarih, ad) çıkartabilir ya da maille gönderebilirsiniz.',
+      uses: ['Bir faturadaki tutarı ve son ödeme tarihini çıkarmak', 'Uzun bir raporu 5 maddede özetlemek', 'Sözleşmedeki önemli maddeleri listelemek', 'Bir sitede yayımlanan PDF duyuruyu düzenli okuyup özetlemek'],
+      steps: [
+        'PDF\'in adresini girdi JSON\'unda verin (varsayılan alan: "pdf_adresi") ya da alana doğrudan yazın.',
+        'Adres yerine dosyanın kendisini base64 olarak da verebilirsiniz (örn. bir webhook ile gelen dosya).',
+        'Arkasına bir LLM düğümü bağlayın; prompt\'a {{ $nodes.pdf.data.payload.text }} ekleyin.',
+        'Taranmış (fotoğraf gibi) PDF\'lerde metin katmanı yoktur: o zaman has_text = false olur. Bunu Koşul düğümüyle kontrol edebilirsiniz.',
+      ],
+      example: 'Manuel {pdf_adresi} → PDF\'den Metin → Yerel LLM ("tutarı ve son ödeme tarihini JSON ver") → Gmail',
+      needs: 'Adresle okumak için sitenin alan adı .env HTTP_EGRESS_ALLOWLIST listesinde olmalı. Dosya en fazla 25 MB.',
+      tips: [
+        'Şifreli (parola korumalı) PDF\'ler okunamaz.',
+        'Çok sayfalı belgelerde "En fazla sayfa" ve "En fazla karakter" ile sınırlayın; yerel model uzun metinde yavaşlar.',
+        'Taranmış belgeler için sayfayı görsel olarak Görsel Anlama düğümüne verin.',
+        'PDF yalnızca okunur, hiçbir kodu çalıştırılmaz (pdf.js\'in eval içermeyen sürümü).',
+      ],
+    },
+    vision: {
+      purpose: 'Bir görseli (fotoğraf, ekran görüntüsü, fiş, grafik, belge fotoğrafı) yapay zekâya yorumlatır. İçinde ne olduğunu anlatır, üstündeki yazıyı okur ya da istediğiniz bilgiyi JSON olarak çıkarır.',
+      uses: ['Fiş/faturadan mağaza, tarih ve toplam tutarı çıkarmak', 'Ekran görüntüsündeki hata mesajını okuyup açıklamak', 'Bir ürün fotoğrafının açıklamasını yazmak', 'Taranmış belgedeki yazıyı metne çevirmek', 'Grafikteki eğilimi yorumlamak'],
+      steps: [
+        'Yapay zekâyı seçin: Gemini\'nin ücretsiz katmanı vardır; yerel model için önce "ollama pull gemma3:4b" (~3 GB) gerekir.',
+        'Bulut sağlayıcılarında 🔑 Kimlik bilgileri\'nden API anahtarını ekleyip seçin.',
+        'Görselin adresini girdi JSON\'unda verin (varsayılan alan: "gorsel_adresi") ya da base64 içeriğini verin.',
+        '"Ne sorulsun?" kısmına sorunuzu yazın. Boş bırakırsanız görseli ayrıntılı anlatır ve üstündeki yazıyı aktarır.',
+        'Yapılandırılmış sonuç için JSON seçeneğini açın ve prompt\'ta biçimi verin; sonra {{ $nodes.gorsel.data.payload.json.alan }}.',
+      ],
+      example: 'Webhook {gorsel_base64} → Görsel Anlama ("fişteki toplam tutarı ver", JSON) → Koşul (tutar > 1000) → Gmail',
+      needs: 'Bulut sağlayıcıları için API anahtarı ve allowlist\'te sağlayıcının alan adı; görsel adresinin alan adı da allowlist\'te olmalı. Görsel en fazla 5 MB.',
+      tips: [
+        'Desteklenen biçimler: PNG, JPEG, WebP, GIF. iPhone HEIC fotoğraflarını önce JPEG\'e çevirin.',
+        'Görsel seçtiğiniz sağlayıcıya gönderilir; kişisel görseller için yerel modeli tercih edin.',
+        'Yazı okuma (OCR) için qwen2.5vl gibi modeller daha başarılıdır; Gemini ve GPT de iyi sonuç verir.',
+        'Çıktıda image alanı görselin türünü ve boyutunu verir; görselin kendisi kayıtlara yazılmaz.',
+      ],
+    },
     transform: {
       purpose: 'Kod yazmadan yeni bir JSON nesnesi oluşturur: önceki düğümlerin çıktılarını seçer, yeniden adlandırır, metinleri birleştirir. Sabit metin ya da şablon üretmek için de kullanılır.',
       uses: ['Akışın sonunda düzenli bir sonuç nesnesi oluşturmak', 'Birden çok düğümün çıktısını tek yerde toplamak', 'Bir dala özel sabit not/mesaj üretmek'],

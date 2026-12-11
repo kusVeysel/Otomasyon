@@ -1,0 +1,59 @@
+{
+  "name": "Görseli yapay zekâya anlat",
+  "description": "Bir görseli Gemini'ye yorumlatır: içinde ne olduğunu anlatır, üstündeki yazıyı aktarır ve kısa bir başlık önerir (JSON). Gemini API anahtarı gerekir (ücretsiz katman yeterli); yerel model için sağlayıcıyı 'local' yapıp 'ollama pull gemma3:4b' çalıştırın.",
+  "trigger": {
+    "type": "manual"
+  },
+  "nodes": [
+    {
+      "id": "gorsel",
+      "type": "image_analyze",
+      "depends_on": [
+        "$trigger"
+      ],
+      "params": {
+        "provider": "gemini",
+        "credential": "{{ $secrets.gemini }}",
+        "image_url": "{{ $trigger.gorsel_adresi }}",
+        "json": true,
+        "temperature": 0.2,
+        "prompt": "Bu görseli incele ve yalnızca şu JSON'u döndür: {\"aciklama\": \"görselde ne var, 2-3 cümle\", \"yazi\": \"görseldeki yazı (yoksa boş)\", \"baslik\": \"kısa bir başlık\", \"etiketler\": [\"3-5 anahtar kelime\"]}. {{ $trigger.soru }}"
+      }
+    },
+    {
+      "id": "sonuc",
+      "type": "transform",
+      "depends_on": [
+        "gorsel"
+      ],
+      "params": {
+        "output": {
+          "baslik": "{{ $nodes.gorsel.data.payload.json.baslik }}",
+          "aciklama": "{{ $nodes.gorsel.data.payload.json.aciklama }}",
+          "yazi": "{{ $nodes.gorsel.data.payload.json.yazi }}",
+          "etiketler": "{{ $nodes.gorsel.data.payload.json.etiketler }}"
+        }
+      }
+    }
+  ],
+  "ui": {
+    "trigger": {
+      "x": 40,
+      "y": 200
+    },
+    "nodes": {
+      "gorsel": {
+        "x": 330,
+        "y": 200
+      },
+      "sonuc": {
+        "x": 620,
+        "y": 200
+      }
+    },
+    "sample_input": {
+      "gorsel_adresi": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a7/Camponotus_flavomarginatus_ant.jpg/330px-Camponotus_flavomarginatus_ant.jpg",
+      "soru": "Türkçe yanıt ver."
+    }
+  }
+}

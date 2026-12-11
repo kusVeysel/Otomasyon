@@ -12,7 +12,8 @@ import {
   type NodeExecutor,
 } from './executor-context.js';
 import { httpStatusError, safeHttpRequest } from './http-client.js';
-import { emailSend, llmChat, whatsappSend } from './integrations.js';
+import { pdfText } from './document-nodes.js';
+import { emailSend, imageAnalyze, llmChat, whatsappSend } from './integrations.js';
 import { AgentParamsSchema, CodeParamsSchema, HttpRequestRuntimeSchema, HumanApprovalParamsSchema, NODE_TYPE_SPECS, TransformParamsSchema } from './node-types.js';
 import { createToolPort } from './tools.js';
 import { condition, dateTime, rssRead, webPage } from './utility-nodes.js';
@@ -215,6 +216,8 @@ export const EXECUTORS: Readonly<Record<NodeType, NodeExecutor>> = {
   web_page: webPage,
   rss_read: rssRead,
   datetime: dateTime,
+  pdf_text: pdfText,
+  image_analyze: imageAnalyze,
 };
 
 export const DEFAULT_TIMEOUTS_MS: Readonly<Record<NodeType, number>> = {
@@ -231,6 +234,10 @@ export const DEFAULT_TIMEOUTS_MS: Readonly<Record<NodeType, number>> = {
   web_page: 30_000,
   rss_read: 30_000,
   datetime: 5_000,
+  // Download (up to 25 MB) + parsing of up to 500 pages.
+  pdf_text: 90_000,
+  // Vision models are slower than text, and a local one may need to load first.
+  image_analyze: 240_000,
 };
 
 /** Runs an executor, converting any thrown error into an error result with a best-effort input. */

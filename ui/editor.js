@@ -731,8 +731,10 @@
   function credentialControl(n, f, set) {
     const sel = H.el('select', {}, H.el('option', { value: '' }, '— seçin —'));
     const current = n.values[f.key];
+    // Kimlik bilgisi türü sabit ya da diğer alanlara bağlı olabilir (örn. Görsel Anlama'da seçilen sağlayıcı).
+    const credType = typeof f.credType === 'function' ? f.credType(n.values) : f.credType;
     const fill = (items) => {
-      const opts = items.filter((c) => c.type === f.credType || c.name === current).map((c) => H.el('option', { value: c.name }, c.type === f.credType ? c.name : `${c.name} (${c.type})`));
+      const opts = items.filter((c) => c.type === credType || c.name === current).map((c) => H.el('option', { value: c.name }, c.type === credType ? c.name : `${c.name} (${c.type})`));
       if (current && !items.some((c) => c.name === current)) opts.push(H.el('option', { value: current }, `${current} (bulunamadı)`));
       sel.replaceChildren(H.el('option', { value: '' }, opts.length ? '— seçin —' : '— önce "+ Yeni" ile ekleyin —'), ...opts);
       sel.value = current || '';
@@ -742,7 +744,7 @@
     const add = H.el('button', {
       class: 'ghost small',
       onclick: () =>
-        window.OtonomCredentials.open(f.credType, (saved) => {
+        window.OtonomCredentials.open(credType, (saved) => {
           if (saved) {
             n.values[f.key] = saved;
             markDirty();
